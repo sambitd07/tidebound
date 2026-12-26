@@ -754,7 +754,7 @@ let playerMesh,bodyMesh,playerBuffer,bodyBuffer;
 const bridges=[];
 // Traverse planks at deck height, with a short smooth step up at the sides.
 function walkSurface(x,z){
- const base=groundHeight(x,z);
+ const base=Math.max(groundHeight(x,z),pierSurface(x,z));
  let y=base;
  for(const [ax,az,dx,dz,inv] of bridges){
   const s=bound(((x-ax)*dx+(z-az)*dz)*inv,0,1);

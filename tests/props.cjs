@@ -25,6 +25,16 @@ const scene=new Function('assert','crypto','window','$','matchMedia',engine+
  `+geometry+`
  rebuildScene(state.board);
  const {tiles,vertices,edges}=state.board;
+ assert.equal(piers.length,state.board.ports.length);
+ for(const port of state.board.ports){
+  const {point}=portFrame(state.board,port);
+  for(let i=0;i<=60;i++){
+   const v=.08+.01*i,[x,,z]=point(0,0,v);
+   assert(Math.abs(pierSurface(x,z)-pierHeight(v))<1e-6);
+   assert(cam.canStand(x,z),'walkable pier centre at '+v);
+  }
+  assert.equal(pierHeight(.5),pierHeight(.74),'flat outer landing');
+ }
  // A short isolated rock can be stepped on. Taller rocks remain solid.
  let rocks=0,steps=0,fields=0;
  for(let i=0;i<landscape.length;i+=stride){

@@ -12,9 +12,10 @@ window.TideExploreAudio=(()=>{
    variants.set(name,pick);
    name+='_'+pick;
   }
-  effect('fp_'+name,level);
+  effect('fp_'+name,level*.2);
  }
  function material([x,y,z]){
+  if(typeof pierSurface==='function'&&Number.isFinite(pierSurface(x,z)))return 'wood';
   if(typeof bridges!=='undefined')for(const [ax,az,dx,dz,inv] of bridges){
    const k=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)*inv));
    if(Math.hypot(x-ax-k*dx,z-az-k*dz)<.104)return 'wood';

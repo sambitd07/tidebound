@@ -14,10 +14,10 @@ const tidePlayerMesh = (() => {
   // into reusable storage rather than allocating a second mesh per tick.
   const output=new Float32Array(6000*30);
   let cursor=0;
-  function vertex(a,col,k,material=.56){
+  function vertex(a,col,k){
     output[cursor++]=a[0];output[cursor++]=a[1];output[cursor++]=a[2];
     output[cursor++]=col[0]*k;output[cursor++]=col[1]*k;output[cursor++]=col[2]*k;
-    output[cursor++]=material;output[cursor++]=0;output[cursor++]=0;output[cursor++]=0;
+    output[cursor++]=.56;output[cursor++]=0;output[cursor++]=0;output[cursor++]=0;
   }
   const localId=Symbol("local explorer");
   const falls=new Set();
@@ -303,13 +303,10 @@ const tidePlayerMesh = (() => {
   function mapView(cam){
     // Read display dimensions rather than the supersampled render target.
     const pixel=clamp(2*number(cam.sy,4)/max(1,number(window.innerHeight,800)),.001,.026);
-    const yaw=number(cam.yaw),pitch=number(cam.pitch,.84);
-    const c=cos(yaw),s=sin(yaw),h=sin(pitch),v=cos(pitch);
-    return {pixel,scale:clamp(245*pixel,1,2.35),right:[c,0,s],up:[s*h,v,-c*h]};
+    return {scale:clamp(245*pixel,1,2.35)};
   }
 
-  function miniature(view,start,p,head,color){
-    const {scale,pixel,right,up}=view;
+  function miniature({scale},start,p){
     // Enlarge only the drawn figure around its transmitted soles. A flying
     // explorer's altitude and all physics stay in island coordinates.
     if(scale!==1){
@@ -318,23 +315,6 @@ const tidePlayerMesh = (() => {
         output[i+1]=p.y+(output[i+1]-p.y)*scale;
         output[i+2]=p.z+(output[i+2]-p.z)*scale;
       }
-    }
-    const centre=[p.x,p.y,p.z].map((base,i)=>
-      base+(head[i]-base)*scale+up[i]*(.012*scale+8*pixel));
-    // A camera-facing, depth-tested kite. Its rim and facets share edges,
-    // avoiding coplanar outlines or an interactive overlay above the board.
-    const corner=(x,y)=>centre.map((v,i)=>v+pixel*(right[i]*x+up[i]*y));
-    const ring=k=>[corner(0,4*k),corner(5*k,0),corner(0,-6*k),corner(-5*k,0)];
-    const outside=ring(1),inside=ring(.72);
-    const ink=rgb('#1b2927'),tint=rgb(color);
-    function tri(a,b,c,t,k){
-      vertex(a,t,k,2);vertex(b,t,k,2);vertex(c,t,k,2);
-    }
-    for(let i=0;i<4;i++){
-      const j=(i+1)%4;
-      tri(outside[i],outside[j],inside[i],ink,1);
-      tri(inside[i],outside[j],inside[j],ink,1);
-      tri(centre,inside[i],inside[j],tint,[1,.78,.89,1][i]);
     }
   }
 
@@ -360,7 +340,7 @@ const tidePlayerMesh = (() => {
       const start=cursor;
       const head=portrait(p,seat,player.color,quiet?1:time,quiet?performance.now()*.001:time);
       if(board){
-        miniature(board,start,p,head,player.color);
+        miniature(board,start,p);
         const last=previousBoard.get(p.id);
         if(!last||p.fall>0||p.punch>0||boardFields.some(k=>abs(number(last[k])-number(p[k]))>.00001))mesh.moving=true;
         previousBoard.set(p.id,{...p});

@@ -365,25 +365,55 @@ function portFrame(board,port) {
   const d=Math.hypot(x-tile.x,z-tile.y), nx=(x-tile.x)/d, nz=(z-tile.y)/d;
   return {point:(u,y,v)=>[x+v*nx-u*nz,y,z+v*nz+u*nx]};
 }
+// The gangway descends to a level landing. Both collision and geometry
+// use the same grade so the narrow joints between planks never snag feet.
+const piers=[];
+function pierHeight(v){return .11-.36*Math.max(0,Math.min(.384,v-.04))}
+function pierSurface(x,z){
+  for(const {cx,cz,nx,nz} of piers){
+    const dx=x-cx,dz=z-cz;
+    if(Math.abs(dx)>.41||Math.abs(dz)>.41)continue;
+    const v=.392+nx*dx+nz*dz;
+    if(v>=.04&&v<=.744&&Math.abs(nx*dz-nz*dx)<=.128)return pierHeight(v);
+  }
+  return -Infinity;
+}
 function portModels(board) {
-  const oak='#875438', trim='#d5a365';
+  piers.length=0;
+  const oak='#78462e',trim='#e5ba80',deck=pierHeight;
+  const timber=['#d7a067','#cb8f55','#e0aa70','#cf965d','#dda165'];
   for (const port of board.ports) {
-    const {point:p} = portFrame(board,port);
-    // Pine pilings extend below the waterline. The ramp follows the beach.
-    const deck = v => .118-v*.227;
-    for (const u of [-.105,.105]) {
-      for (const v of [.14,.38,.66]) {
-        const [x,,z]=p(u,0,v);
-        prism(x,z,.022,-.26,.32+deck(v),oak,6);
-        prism(x,z,.024,deck(v)+.027,.018,trim,6);
+    const {point:p}=portFrame(board,port);
+    const [cx,,cz]=p(0,0,.392),[x1,,z1]=p(0,0,1.392);
+    piers.push({cx,cz,nx:x1-cx,nz:z1-cz});
+    // Closed solids with a small chamfer to catch light along each edge.
+    function beam(left,right,start,end,offset,depth,color,bevel=0){
+      const ring=(dy,inset)=>[[left+inset,start+inset],[right-inset,start+inset],
+        [right-inset,end-inset],[left+inset,end-inset]].map(([u,v])=>p(u,deck(v)+offset+dy,v));
+      const low=ring(-depth,0),edge=ring(-bevel,0),top=bevel?ring(0,bevel):edge;
+      quad(...top,color);
+      quad(low[3],low[2],low[1],low[0],oak,.58);
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        quad(low[i],low[j],edge[j],edge[i],color,i%2?.62:.75);
+        if(bevel)quad(edge[i],edge[j],top[j],top[i],color,i%2?.85:1.09);
       }
-      quad(p(u,deck(.08),.08),p(u,deck(.72),.72),
-           p(u,deck(.72)-.043,.72),p(u,deck(.08)-.043,.08),oak);
     }
-    for(let i=0;i<10;i++){
-      const v=.08+i*.064, end=v+.062;
-      quad(p(-.118,deck(v),v),p(.118,deck(v),v),
-           p(.118,deck(end),end),p(-.118,deck(end),end),trim,i%3===0?.9:1);
+    for(const sign of [-1,1]){
+      const rail=sign*.085;
+      for(const [a,b] of [[.04,.424],[.424,.744]])
+        beam(rail-.014,rail+.014,a,b,-.023,.042,oak);
+      for(const v of [.145,.424,.69]){
+        const [x,,z]=p(sign*.12,0,v),h=deck(v);
+        prism(x,z,.022,-.276,h+.332,oak,8);
+        prism(x,z,.025,h+.035,.012,'#56382a',8);
+        prism(x,z,.024,h+.056,.008,trim,8,.019);
+      }
+    }
+    for(const v of [.145,.424,.69])beam(-.132,.132,v-.016,v+.016,-.065,.029,'#925935');
+    for(let i=0;i<11;i++){
+      const v=.04+i*.064;
+      beam(-.128,.128,v,v+.062,0,.023,timber[i%timber.length],.003);
     }
 
     rockingBoat(board,port);
