@@ -221,9 +221,12 @@ function terrainModels(t, index, board) {
     const rows=Math.round(w*54), count=Math.round(d*57);
     for(let i=0;i<rows;i++) {
       const v=(i*2/rows-1)*w, r=w/rows;
-      // The narrow furrows remain visible under the ears from the shore.
+      // Furrows are walkable soil. A negative start tag keeps their
+      // ridges out of the solid grid without applying wind animation.
+      const soilStart=verts.length;
       quad(point(-d,.094,v),point(d,.094,v),point(d,.123,v+r),point(-d,.123,v+r),straw,.78);
       quad(point(-d,.123,v+r),point(d,.123,v+r),point(d,.094,v+2*r),point(-d,.094,v+2*r),straw);
+      for(let k=soilStart;k<verts.length;k+=10)verts[k+7]=-1;
       for(let j=0;j<count;j++) {
         const u=((j+.25+.5*rand())*2/count-1)*d;
         const [X,,Z]=point(u,0,v+r*(.57+.86*rand()));

@@ -427,11 +427,19 @@ async function test(saved) {
       await settle();
     }
     assert(scene('cam.roam.gait > 0 && cam.roam.stridePhase > 0'), 'walking advances gait');
+    const standing = scene('cam.roam.eyeHeight');
+    key('keydown','KeyC','c');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    await settle();
+    assert(scene('cam.roam.slide > 0 && cam.roam.sliding'), 'C starts a running slide');
+    assert(scene('cam.roam.eyeHeight') < standing, 'camera lowers into slide');
     key('keydown','Space',' ');
     key('keyup','Space',' ');
     await new Promise(resolve => setTimeout(resolve, 30));
     await settle();
     assert(scene('!cam.roam.grounded && cam.roam.jumpHeight > 0 && cam.roam.sprint > 0'), 'jump while running');
+    assert(!scene('cam.roam.sliding'), 'jump ends the slide');
+    key('keyup','KeyC','c');
     key('keyup','ShiftLeft','Shift');
     key('keyup');
     const to = eyes();
@@ -462,7 +470,7 @@ async function test(saved) {
     assert.equal(doc.fullscreenElement, null);
     assert(!get('game').classList.contains('roaming'));
     assert.equal(calls.length, posted, 'camera and sky changes should stay local');
-    console.log('Passed automatic sky, fullscreen, pointer lock and mouse look, sprint, jump, player models and Escape.');
+    console.log('Passed automatic sky, fullscreen, pointer lock and mouse look, sprint, slide, jump, player models and Escape.');
     dice.push(1, 3);
     await click('roll', 'roll');
     assert.equal(game.phase, 'build');

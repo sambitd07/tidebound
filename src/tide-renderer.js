@@ -44,7 +44,7 @@ struct Output {
   // clipping a raised hand against a door, while its fingers and sleeves
   // still occlude each other. Remote players use ordinary scene depth.
   let local=actor==1u;
-  let nearZ=select(.009,.004,local);
+  let nearZ=select(.0045,.002,local);
   let farZ=select(160.,1.,local);
   let zc=(depth-nearZ)*farZ/(farZ-nearZ);
   out.clip=vec4f(plane,zc,depth);
@@ -503,13 +503,13 @@ function boundsFor(mesh){
  }
  return groups
 }
-function raster(mesh,depth,width,height,pixels,time,shading){
+function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
  const atlas=!pixels;
  const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw),h=Math.sin(cam.pitch),v=Math.cos(cam.pitch);
  const kx=atlas?width/12:width/(2*cam.sx), ky=atlas?height/12:height/(2*cam.sy);
  const ox=width/2+(atlas?0:kx*cam.panX)-.5,oy=height/2-(atlas?0:ky*cam.panY)-.5;
  const p=new Float64Array(9),roam=!atlas&&cam.roam;
- const near=mesh===bodyMesh ? .004 : .009,focal=roam?height/(2*roam.tanHalfFov):0;
+ const near=mesh===bodyMesh ? .002 : .0045,focal=roam?height/(2*roam.tanHalfFov):0;
  const sun=cam.sun||[-.5,.8,-.34];
  const actor=mesh===bodyMesh||mesh===playerMesh;
  const tint=actor?cam.ambient.map(k=>Math.sqrt(k)):[1,1,1];
@@ -558,7 +558,7 @@ function raster(mesh,depth,width,height,pixels,time,shading){
  }
  for(let i=0;i<mesh.length;i+=stride*3){
   if(cull&&i%batchLength===0&&outside(batches[i/batchLength])){i+=batchLength-stride*3;continue}
-  if(mesh[i+6]<0)continue;
+  if(mesh[i+6]<0||(solidsOnly&&(mesh[i+7]===-10||mesh[i+7]===-1)))continue;
   let dx=0,dz=0,lift=0,rise=1;
   if(!atlas&&mesh[i+7]>0&&!calm.matches){
    const t=bound((time-mesh[i+7])*1.65,0,1),ease=t*t*(3-2*t);
@@ -682,7 +682,7 @@ function samplePlayers(time){
  bodyMesh=tideBodyMesh(clock,state,cam);
  cameraData.fill(0,actorStart);
  const [x,,z]=cam.roam.eye;
- cameraData.set([x,walkSurface(x,z),z,.037],actorStart);
+ cameraData.set([x,walkSurface(x,z),z,.0185],actorStart);
  const feet=tidePlayerShadows();
  for(let i=0;i<Math.min(6,feet.length);i++)cameraData.set(feet[i],actorStart+4*(i+1))
 }
@@ -768,7 +768,20 @@ const maskedTokens=new Set();
 // The relief atlas captures one animation pose. Include the full sweep of
 // rotor tips and grazing sheep for walking, without changing dice physics,
 // baked lighting or the terrain surface used for placement.
-let sweptHeights;
+let sweptHeights,propHeights,robberHop;
+// Rasterize solid scenery independently from the visual relief. Stamping
+// vertices also catches thin stems and stone tips between pixel centers.
+function addSolids(grid,mesh){
+ raster(mesh,grid,atlasSize,atlasSize,null,0,null,true);
+ for(let i=0;i<mesh.length;i+=stride){
+  if(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+6]<0)continue;
+  const u=Math.floor((mesh[i]+6)*atlasSize/12);
+  const v=Math.floor((mesh[i+2]+6)*atlasSize/12);
+  if(u<0||v<0||u>=atlasSize||v>=atlasSize)continue;
+  const k=v*atlasSize+u;
+  grid[k]=Math.max(grid[k],mesh[i+1])
+ }
+}
 function buildMotionHull(mesh){
  const heights=new Float32Array(atlasSize*atlasSize).fill(sea);
  const step=12/atlasSize;
@@ -801,10 +814,38 @@ function buildMotionHull(mesh){
  return heights
 }
 function collisionHeight(x,z){
- const fixed=terrainHeight(x,z);
- if(!sweptHeights||Math.abs(x)>=6||Math.abs(z)>=6)return fixed;
+ if(!propHeights||Math.abs(x)>=6||Math.abs(z)>=6)return sea;
  const u=Math.floor((x+6)*atlasSize/12),v=Math.floor((z+6)*atlasSize/12);
- return Math.max(fixed,sweptHeights[v*atlasSize+u])
+ const k=v*atlasSize+u;
+ return Math.max(sweptHeights[k],propHeights[k])
+}
+// Dice models have identical vertex counts (21 pips each). Measure
+// vertical extent from their actual pose so an overhead throw is clear.
+let movingDice=[],lastBodies;
+function movingObstacles(){
+ if(lastBodies!==rollBodies){
+  lastBodies=rollBodies;
+  movingDice=rollBodies.map(({x,z},i)=>{
+   const size=rollMesh.length/rollBodies.length;
+   let low=Infinity,top=-Infinity,r2=0;
+   for(let j=i*size;j<(i+1)*size;j+=stride){
+    low=Math.min(low,rollMesh[j+1]);top=Math.max(top,rollMesh[j+1]);
+    const dx=rollMesh[j]-x,dz=rollMesh[j+2]-z;
+    r2=Math.max(r2,dx*dx+dz*dz)
+   }
+   return {x,z,low,top,r:Math.sqrt(r2)}
+  })
+ }
+ if(robberHop){
+  const {x,z,dx,dz,start}=robberHop;
+  const t=bound((stageTime()-start)*1.65,0,1);
+  if(t===1)robberHop=null;
+  else{
+   const k=1-t*t*(3-2*t),lift=Math.sin(t*Math.PI)*.84;
+   return [...movingDice,{x:x+dx*k,z:z+dz*k,r:.189,low:.087+lift,top:.676+lift}]
+  }
+ }
+ return movingDice
 }
 function terrainHeight(x,z){
  if(!field||Math.abs(x)>=6||Math.abs(z)>=6)return sea;
@@ -843,6 +884,7 @@ function rebuildScene(board){
   if(state.code!==previousState?.code)cam.reset(false);
   verts=[];sculptIsland(board);
   atlas=makeAtlas(new Float32Array(verts));ground=atlas.heights.slice();
+  const propsStart=verts.length;
   board.tiles.forEach((tile,i)=>terrainModels(tile,i,board));
   portModels(board);
   material=-1;
@@ -853,6 +895,7 @@ function rebuildScene(board){
   landscape=new Float32Array(verts);
   batches=boundsFor(landscape);
   sweptHeights=buildMotionHull(landscape);
+  addSolids(sweptHeights,landscape.subarray(propsStart));
   foliageBuffer?.destroy();foliageBuffer=null;foliagePatches=[];
   raster(landscape,atlas.heights,atlasSize,atlasSize);
   staticShade=bakeShadows(landscape,atlas.heights);
@@ -863,11 +906,14 @@ function rebuildScene(board){
  const now=stageTime(),animate=previousState&&!calm.matches;
  verts=[];
  const t=board.tiles[state.robber];
+ robberHop=null;
  if(animate&&!accepted&&state.robber!==previousState.robber){
-  const from=board.tiles[previousState.robber];born=now;flight=[from.x-t.x,from.y-t.y]
+  const from=board.tiles[previousState.robber];born=now;flight=[from.x-t.x,from.y-t.y];
+  robberHop={x:t.x+.30,z:t.y,dx:flight[0],dz:flight[1],start:now}
  }
  if(t&&!robberDrag)robber(t.x+.30,t.y);
  flight=[0,0];
+ const roadsStart=verts.length;
  bridges.length=0;
  for(const [i,id] of Object.entries(state.trails)){
   born=animate&&previousState.trails[i]!==id?now:0;
@@ -876,6 +922,7 @@ function rebuildScene(board){
   const dx=b.x-a.x,dz=b.y-a.y;
   bridges.push([a.x,a.y,dx,dz,1/(dx*dx+dz*dz)])
  }
+ const roadsEnd=verts.length;
  cameraData.fill(0,48);
  let lightIndex=48;
  for(const [i,s] of Object.entries(state.sites)){
@@ -885,6 +932,10 @@ function rebuildScene(board){
  }
  born=0;pieces=new Float32Array(verts);verts=[];
  animatedUntil=animate&&!robberDrag?now+.67:0;
+ // Road decks, curbs and posts are part of the walkable causeway.
+ propHeights=new Float32Array(atlasSize*atlasSize).fill(sea);
+ addSolids(propHeights,pieces.subarray(0,roadsStart));
+ addSolids(propHeights,pieces.subarray(roadsEnd));
  const heights=atlas.heights.slice();
  raster(pieces,heights,atlasSize,atlasSize);
  pieceShade=bakeShadows(pieces,heights);
@@ -1079,8 +1130,11 @@ function prepareFoliage(){
  foliageClusters(state.board,(x,z,r,start,end,ends)=>{
   if(end>start)foliagePatches.push([x,groundHeight(x,z)+.05,z,r+.13,start/stride,(end-start)/stride,ends])
  });
- foliageBuffer=uploadMesh(new Float32Array(verts));
- verts=saved
+ const plants=new Float32Array(verts);
+ verts=saved;
+ foliageBuffer=uploadMesh(plants);
+ addSolids(sweptHeights,plants);
+ cam.worldChanged?.(atlasSize)
 }
 function drawRoamLandscape(pass,roam){
  const {eye,right,up,forward}=roam;
@@ -1089,7 +1143,7 @@ function drawRoamLandscape(pass,roam){
  function visible(group){
   const x=group[0]-eye[0],y=group[1]-eye[1],z=group[2]-eye[2],r=group[3];
   const d=x*forward[0]+y*forward[1]+z*forward[2];
-  return d+r>.009&&Math.abs(x*right[0]+y*right[1]+z*right[2])<=d*sx+r*mx&&
+  return d+r>.0045&&Math.abs(x*right[0]+y*right[1]+z*right[2])<=d*sx+r*mx&&
    Math.abs(x*up[0]+y*up[1]+z*up[2])<=d*sy+r*my
  }
  // Merge adjacent visible runs. Always submit the final sea and sky quads.
@@ -1198,7 +1252,7 @@ function actorShadeFlat(pixels,depth,w,h){
   if(!radius)break;
   const x=cameraData[i]-eye[0],y=cameraData[i+1]-eye[1],z=cameraData[i+2]-eye[2];
   const dist=x*forward[0]+y*forward[1]+z*forward[2];
-  if(dist<.025)continue;
+  if(dist<.0045)continue;
   const centreX=w/2+focal*(x*right[0]+z*right[2])/dist;
   const centreY=h/2-focal*(x*up[0]+y*up[1]+z*up[2])/dist;
   const reach=2*focal*radius/dist;

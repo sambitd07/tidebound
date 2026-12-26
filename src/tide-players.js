@@ -5,12 +5,16 @@ const tidePlayerMesh = (() => {
   const {sin,cos,abs,min,max,hypot,atan2,PI} = Math;
   const clamp=(x,a,b)=>min(b,max(a,x));
   const wrap=a=>atan2(sin(a),cos(a));
+  // Rig units are measured from each visitor's soles. Scale only local
+  // distances, leaving the island, route centres and greeting distance fixed.
+  const scale=.5, unit=.001*scale;
   const shadows=[];
   let routes=[], stamp='', lastTime=-Infinity;
   const floorAt=(x,z)=>walkSurface(x,z);
 
   function plan(s,cam) {
     const spawn=cam.roamSpawn();
+    if(!spawn)return [];
     const {heading}=spawn, fx=sin(heading),fz=-cos(heading);
     const sites=Object.entries(s.sites).map(([id,v])=>({...s.board.vertices[id],owner:v.owner}));
     const walkable=(x,z)=>{
@@ -18,12 +22,12 @@ const tidePlayerMesh = (() => {
       const h=floorAt(x,z);
       if(!Number.isFinite(h)||h<.03) return false;
       for(let i=0;i<8;i++){
-        const u=x+.053*cos(i*PI/4),v=z+.053*sin(i*PI/4);
-        if(!cam.canStand(u,v)||abs(floorAt(u,v)-h)>.028) return false;
+        const u=x+.053*scale*cos(i*PI/4),v=z+.053*scale*sin(i*PI/4);
+        if(!cam.canStand(u,v)||abs(floorAt(u,v)-h)>.028*scale) return false;
       }
       return true;
     };
-    const originY=floorAt(spawn.x,spawn.z)+.165;
+    const originY=floorAt(spawn.x,spawn.z)+165*unit;
     const cast=[];
     for(const [seat,player] of s.players.entries()){
       if(player.id==='me') continue;
@@ -40,7 +44,7 @@ const tidePlayerMesh = (() => {
         const score=hypot(x-goalX,z-goalZ)+(welcome?max(0,abs(dx*fz-dz*fx)-.35*dist)*4:0);
         if(score>=scoreBest||!walkable(x,z)) return;
         if(requireSight){
-          const dy=floorAt(x,z)+.133-originY;
+          const dy=floorAt(x,z)+133*unit-originY;
           for(let i=1;i<12;i++){
             const u=i/12;
             if(terrainHeight(spawn.x+dx*u,spawn.z+dz*u)>originY+u*dy) return;
@@ -68,7 +72,7 @@ const tidePlayerMesh = (() => {
       for(let i=0;i<8;i++){
         const angle=i*PI/8+seat*.21;
         for(let j=1;j<=5;j++){
-          const d=j*.026, dx=sin(angle)*d,dz=cos(angle)*d;
+          const d=j*.026*scale, dx=sin(angle)*d,dz=cos(angle)*d;
           if(!walkable(best.x+dx,best.z+dz)||!walkable(best.x-dx,best.z-dz)) break;
           if(d>length){length=d;bearing=angle}
         }
@@ -83,13 +87,13 @@ const tidePlayerMesh = (() => {
   function advance(person,eye,t,dt,quiet) {
     const p=person;
     const dist=hypot(eye[0]-p.x,eye[2]-p.z), watching=dist<.67;
-    if(!watching && p.length>.04 && !quiet) p.clock+=dt*(.82+p.seat*.084);
+    if(!watching && p.length>.04*scale && !quiet) p.clock+=dt*(.82+p.seat*.084);
     const offset=p.length*sin(p.clock);
     const x=p.cx+sin(p.bearing)*offset, z=p.cz+cos(p.bearing)*offset;
     const travel=hypot(x-p.x,z-p.z);
-    p.steps+=travel*2*PI/.127;
+    p.steps+=travel*2*PI/(127*unit);
     const speed=dt?travel/dt:0;
-    p.gait+=(min(1,speed/.075)-p.gait)*min(1,dt*13);
+    p.gait+=(min(1,speed/(75*unit))-p.gait)*min(1,dt*13);
     p.x=x;p.z=z;
     const look=atan2(eye[0]-x,eye[2]-z);
     const target=watching?look:p.bearing+(cos(p.clock)<0?PI:0);
@@ -103,16 +107,16 @@ const tidePlayerMesh = (() => {
     // The eyes spot visitors before the head turns. A damped spring gives the
     // head a little overshoot while stopping to wave or changing direction.
     const glance=watching?clamp(wrap(look-p.yaw),-.94,.94):.37*sin(t*.95+p.seat);
-    const pitch=watching?clamp(atan2(eye[1]-y-.17,dist),-.65,.65):.065*sin(t*1.5+p.seat);
+    const pitch=watching?clamp(atan2(eye[1]-y-170*unit,dist),-.65,.65):.065*sin(t*1.5+p.seat);
     p.turn+=((glance*.72-p.head)*91-p.turn*13)*dt;
     p.head+=p.turn*dt;
     p.pitch+=(pitch*.72-p.pitch)*min(1,dt*7);
     p.lookUp=pitch-p.pitch;
-    shadows.push([x,y,z,.057]);
+    shadows.push([x,y,z,57*unit]);
     portrait(p,x,y,z,glance,t,p.wait);
   }
-  // Build in millimetres around the feet. The viewer and the portraits share
-  // a 165 mm eye line. Positive local Z points out through the chest.
+  // The viewer and the portraits share a 165-unit eye line. Positive
+  // local Z points out through the chest.
   // Three visitors at 1,206 triangles each. Stream consecutive frames
   // into reusable storage rather than allocating a second mesh per tick.
   const output=new Float32Array(6000*30);
@@ -125,7 +129,7 @@ const tidePlayerMesh = (() => {
   function portrait(p,x,y,z,glance,time,wave){
     const {seat,color,gait,steps,yaw}=p;
     const cs=cos(yaw),sn=sin(yaw);
-    const body=(u,h,v)=>[x+.001*(cs*u+sn*v),y+.001*h,z+.001*(cs*v-sn*u)];
+    const body=(u,h,v)=>[x+unit*(cs*u+sn*v),y+unit*h,z+unit*(cs*v-sn*u)];
     const beat=time*(2.15+.09*seat)+seat*1.7;
     const bob=1.85*sin(beat)+gait*(4.7*sin(2*steps-.35)+1.3*cos(steps))+
       wave*2.25*sin(time*7.2);
@@ -145,13 +149,14 @@ const tidePlayerMesh = (() => {
     const headYaw=p.head+.055*sin(beat*.71)+.067*gait*cos(steps-.77);
     const cr=cos(roll),sr=sin(roll),cp=cos(tilt),sp=sin(tilt),ch=cos(headYaw),sh=sin(headYaw);
     const neckBounce=1.9*sin(beat-.9)+2.9*gait*sin(steps*2-1.64);
-    const face=(u,h,v)=>{
+    const headPoint=(u,h,v)=>{
       const a=(h-144)*1.085;
       const b=a*cp+v*sp,forward=v*cp-a*sp;
       const across=u*cr-b*sr;
-      return body(neck[0]+across*ch+forward*sh,neck[1]+b*cr+u*sr+neckBounce,
-        neck[2]+forward*ch-across*sh);
+      return [neck[0]+across*ch+forward*sh,neck[1]+b*cr+u*sr+neckBounce,
+        neck[2]+forward*ch-across*sh];
     };
+    const face=(u,h,v)=>body(...headPoint(u,h,v));
     const triangle=(a,b,c,tint,k=1)=>{
       const col=rgb(tint);
       vertex(a,col,k);vertex(b,col,k);vertex(c,col,k);
@@ -199,8 +204,8 @@ const tidePlayerMesh = (() => {
       const phase=steps+(side<0?PI:0);
       const step=sin(phase)*gait,lift=max(0,cos(phase))*gait;
       const footU=side*(13+lift*4), footV=2+step*23;
-      const foot=body(footU,0,footV);
-      const base=clamp((floorAt(foot[0],foot[2])-y)*1000,-19,19)+17*lift;
+      const foot=body(footU,0,footV+5);
+      const base=clamp((floorAt(foot[0],foot[2])-y)/unit,-28,28)+17*lift;
       const ankle=[footU,base+10,footV], hip=spine(side*11,82,0);
       const knee=[side*(13+5*lift)+hipShift*.43,51+(base+bob)*.45,5+step*12+21*lift];
       limb(hip,knee,8.1,6.5,color);
@@ -248,10 +253,7 @@ const tidePlayerMesh = (() => {
       previous=next;
     }
     // Link the neck to the animated head, including the delayed bounce.
-    const skull=face(0,157,0);
-    const neckEnd=[1000*((skull[0]-x)*cs-(skull[2]-z)*sn),1000*(skull[1]-y),
-       1000*((skull[0]-x)*sn+(skull[2]-z)*cs)];
-    limb(spine(0,136,0),neckEnd,8.5,7.9,color);
+    limb(spine(0,136,0),headPoint(0,157,0),8.5,7.9,color);
     round(face,0,163,0,21,19.8,19.6,color,12,7);
     // Gaze leads the head. The two pupils settle at slightly different
     // speeds, and the sclera squashes to a sliver during a blink.

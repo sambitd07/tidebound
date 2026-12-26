@@ -26,11 +26,11 @@ window.TideCamera = (() => {
     // Roaming has its own pose. Strategy focus, zoom and rotation stay untouched.
     const held = new Set();
     let heading, elevation, previousTick, locked = false, touchEntry = false, lockSerial = 0;
-    const eyeHeight = .165, walkSpeed = .17, runSpeed = .88;
+    const eyeHeight = .0825, walkSpeed = .17, runSpeed = .88;
     const body = {x:0,z:0,ground:0,height:0,vertical:0,phase:0};
     // Match the rendered 12-unit height atlas. Cache the solid columns lazily:
     // most moves revisit the same texels, even at sprint speed.
-    const clearanceRadius=.068;
+    const clearanceRadius=.034;
     const footRing = Array.from({length:8},(_,i)=>[
       clearanceRadius*Math.cos(i*Math.PI/4),clearanceRadius*Math.sin(i*Math.PI/4)
     ]);
@@ -43,10 +43,14 @@ window.TideCamera = (() => {
       let top=solids[index];
       if (!Number.isNaN(top)) return top;
       const x=(i+.5)*cellSize-6, z=(j+.5)*cellSize-6;
-      top=typeof collisionHeight==='function' ? collisionHeight(x,z) : terrainHeight(x,z);
-      // Small plants and road rails don't stop a walker. Raised plinths,
-      // low boulders and solid scenery rise above the local walking surface.
-      if (top<groundHeight(x,z)+.078 || top<surface(x,z)+.065) top=-Infinity;
+      if (typeof collisionHeight==='function') {
+        // Dedicated solid geometry excludes grass, grain and raised road decks.
+        top=collisionHeight(x,z);
+        if (top<groundHeight(x,z)+.012) top=-Infinity;
+      } else {
+        top=terrainHeight(x,z);
+        if (top<groundHeight(x,z)+.078 || top<surface(x,z)+.065) top=-Infinity;
+      }
       solids[index]=top;
       return top;
     }
@@ -81,18 +85,35 @@ window.TideCamera = (() => {
     function spaceForPlayer(x,z,people,allowExit=false) {
       for (let i=0;i<people.length;i++) {
         const p=people[i], dist2=(p[0]-x)**2+(p[2]-z)**2;
-        if (dist2>=(p[3]+.08)**2) continue;
+        if (dist2>=(p[3]+.04)**2) continue;
         // A route can change while standing still. Allow a step out of an
         // overlap, without allowing movement through the other player.
         if (!allowExit || dist2<=(p[0]-body.x)**2+(p[2]-body.z)**2) return false;
       }
       return true;
     }
-    function landingSurface(x,z,people) {
-      if (!spaceForPlayer(x,z,people,true)) return -Infinity;
-      // The step allowance only applies when planted. Rising feet must
-      // actually clear a ledge before moving over its edge.
-      return support(x,z,body.feet+(body.grounded?.017:0));
+    function landingSurface(x,z,people,objects,priorFeet) {
+      // Only the grounded foot may step onto a shallow lip. An airborne
+      // player can land on objects crossed during this physics substep.
+      const limit=body.grounded ? body.feet+.007 : Math.max(body.feet,priorFeet);
+      let floor=support(x,z,limit);
+      if (floor===-Infinity) return floor;
+      let riding=false;
+      for (let i=0;i<people.length+objects.length;i++) {
+        const person=i<people.length;
+        const p=person ? people[i] : objects[i-people.length];
+        const px=person?p[0]:p.x, pz=person?p[2]:p.z;
+        const r=(person?p[3]:p.r)+.04;
+        const d=(px-x)**2+(pz-z)**2;
+        if (d>=r*r) continue;
+        const low=person?p[1]:p.low, top=person?low+.10:p.top;
+        if (low>=body.feet+eyeHeight-.0365*body.slide+.013) continue;
+        if (limit>=top) {
+          if (top>floor) {floor=top;riding=true;}
+        } else if (d<=(px-body.x)**2+(pz-body.z)**2) return -Infinity;
+      }
+      body.riding=riding;
+      return floor;
     }
     function worldChanged(size=512) {
       if (size!==resolution) {
@@ -102,7 +123,7 @@ window.TideCamera = (() => {
       } else solids?.fill(NaN);
       if (!cam.roam) return;
       const people=nearbyPeople();
-      const floor=support(body.x,body.z,body.feet+.017);
+      const floor=support(body.x,body.z,body.feet+.007);
       if (floor!==-Infinity && spaceForPlayer(body.x,body.z,people)) {
         body.ground=floor;
         if (body.grounded || body.feet<floor) body.height=body.feet=floor;
@@ -152,14 +173,15 @@ window.TideCamera = (() => {
       return typeof tidePlayerShadows==='function' ? tidePlayerShadows() : [];
     }
     function stopWalking() {
-      Object.assign(body,{vx:0,vz:0,gait:0,sprint:0,vertical:0,moveForward:0,moveRight:0});
+      Object.assign(body,{vx:0,vz:0,gait:0,sprint:0,vertical:0,moveForward:0,moveRight:0,slide:0,slideProgress:0,slideAge:0,sliding:false,riding:false});
       if (cam.roam) pose();
     }
     function pose() {
       const s = Math.sin(heading), c = Math.cos(heading);
       const v = Math.sin(elevation), h = Math.cos(elevation);
       const {x,z,ground,height,phase,gait,sprint,moveForward,moveRight}=body;
-      const motion = reduceMotion?.matches ? 0 : gait;
+      const motion = reduceMotion?.matches ? 0 : .5*gait*(1-body.slide);
+      const cameraHeight=eyeHeight-.0365*body.slide;
       // Right heel lands at pi/2, left at 3pi/2. The head dips as each foot
       // plants and shifts sideways toward that leg during the stance.
       const sway = -Math.cos(phase)*motion*(.0035+.0007*sprint);
@@ -167,9 +189,10 @@ window.TideCamera = (() => {
       const fov = Math.PI/5 + (reduceMotion?.matches ? 0 : sprint*.026);
       cam.roam = {
         base:[x,body.feet,z],grounded:body.grounded,jumpHeight:Math.max(0,body.feet-ground),
-        verticalSpeed:body.lift,landing:body.landing,eye:[x+c*sway,height+eyeHeight+bob,z+s*sway],
+        verticalSpeed:body.lift,landing:body.landing,eye:[x+c*sway,height+cameraHeight+bob,z+s*sway],
         right:[c,0,s],up:[-s*v,h,c*v],forward:[s*h,v,-c*h],
         tanHalfFov:Math.tan(fov),aspect:W/H,heading,pitch:elevation,
+        slide:body.slide,sliding:body.sliding,eyeHeight:cameraHeight,
         gait,sprint,stridePhase:phase,moveForward,moveRight
       };
     }
@@ -202,6 +225,7 @@ window.TideCamera = (() => {
     function jump() {
       if (!cam.roam || !body.grounded) return;
       body.grounded=false;
+      body.sliding=false;
       body.lift=1.17;
       body.landing=0;
       pose();
@@ -241,19 +265,54 @@ window.TideCamera = (() => {
       target = cam.viewport = measure();
       update(false);
     }
+    function startSlide() {
+      if (!body.grounded || body.sliding || body.slide>.05) return;
+      const speed=Math.hypot(body.vx,body.vz);
+      if (speed<.065) return;
+      body.sliding=true;
+      body.slideAge=0;
+      // Push off in the current travel direction. Turning the camera alone
+      // never redirects the slide, and repeated taps cannot compound speed.
+      const push=Math.min(1.04,speed*1.1+.115)/speed;
+      body.vx*=push;
+      body.vz*=push;
+      requestDraw();
+    }
+    function advanceSlide(dt) {
+      if (body.sliding) {
+        body.slideAge+=dt;
+        if (!body.grounded || body.slideAge>=.76 || Math.hypot(body.vx,body.vz)<.045 ||
+          !held.has('KeyC')) body.sliding=false;
+      }
+      const advance=body.sliding ? dt/.16 : -dt/(body.grounded?.21:.15);
+      body.slideProgress=clamp(body.slideProgress+advance,0,1);
+      const t=body.slideProgress;
+      body.slide=t*t*(3-2*t);
+    }
+    function steerSlide(dt,goalX,goalZ) {
+      // Steer gently without cancelling the incoming momentum.
+      const x=body.vx,z=body.vz;
+      const turn=goalX||goalZ ? clamp(Math.atan2(x*goalZ-z*goalX,x*goalX+z*goalZ),-dt*1.65,dt*1.65) : 0;
+      const drag=Math.exp(-1.5*dt);
+      body.vx=(x*Math.cos(turn)-z*Math.sin(turn))*drag;
+      body.vz=(x*Math.sin(turn)+z*Math.cos(turn))*drag;
+    }
     const activeKeys = /^(Key[WASD]|ShiftLeft|ShiftRight|Arrow(Left|Right|Up|Down))$/;
     function keyCode(e) {
       if (e.code) return e.code;
       if (e.key===' ') return 'Space';
       if (e.key==='Shift') return 'ShiftLeft';
-      return /^[wasd]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
+      return /^[wasdc]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
     }
     function roamKey(e) {
       if (!cam.roam || e.altKey || e.ctrlKey || e.metaKey ||
           e.target?.closest?.('input,select,textarea,[contenteditable]') || doc?.querySelector('dialog[open]')) return;
       const code = keyCode(e);
       if (code==='Escape') exitRoam();
-      else if (code==='Space' && !e.target?.closest?.('button,summary')) {
+      else if (code==='KeyC') {
+        if (!held.has(code) && !e.repeat) startSlide();
+        held.add(code);
+      } else if (code==='Space' && !e.target?.closest?.('button,summary')) {
         if (!e.repeat && !held.has(code)) jump();
         held.add(code);
       } else if (activeKeys.test(code) && !e.target?.closest?.('summary')) {
@@ -274,7 +333,8 @@ window.TideCamera = (() => {
         forward += (p.originY-p.y)/46;
         side += (p.x-p.originX)/46;
       }
-      if (!forward && !side && !body.vx && !body.vz && !body.gait && !body.sprint &&
+      advanceSlide(dt);
+      if (!forward && !side && !body.slide && !body.sliding && !body.riding && !body.vx && !body.vz && !body.gait && !body.sprint &&
           body.grounded && !body.landing && Math.abs(body.height-body.ground)<=.00004 &&
           Math.abs(body.vertical)<=.001) {
         if (!yaw && !pitch) previousTick=null;
@@ -285,6 +345,7 @@ window.TideCamera = (() => {
       const speed = (sprint ? runSpeed : walkSpeed)/Math.max(1,Math.hypot(forward,side));
       const s=Math.sin(heading), c=Math.cos(heading);
       const people = nearbyPeople();
+      const objects=typeof movingObstacles==='function' ? movingObstacles() : [];
       // World-space velocity preserves momentum through a turn in midair.
       const goalX=(s*forward+c*side)*speed, goalZ=(s*side-c*forward)*speed;
       function ease(value,goal,rate) {
@@ -298,7 +359,8 @@ window.TideCamera = (() => {
       const steps=Math.max(1,Math.ceil(dt*120-1e-7)), h=dt/steps;
       body.landing=Math.max(0,body.landing-dt/.17);
       const priorX=body.vx, priorZ=body.vz;
-      if (body.grounded) {
+      if (body.sliding) steerSlide(dt,goalX,goalZ);
+      else if (body.grounded) {
         body.vx=drive(priorX,goalX);
         body.vz=drive(priorZ,goalZ);
       } else if (forward || side) {
@@ -312,6 +374,7 @@ window.TideCamera = (() => {
       // Resolve the footprint in short segments, sliding along tall obstacles
       // and allowing a vault only when the soles clear the entire obstacle.
       for (let i=0;i<steps;i++) {
+        const priorFeet=body.feet;
         if (!body.grounded) {
           body.feet+=h*(body.lift-1.8*h);
           body.lift-=3.6*h;
@@ -320,28 +383,27 @@ window.TideCamera = (() => {
         // Reuse it for landing instead of traversing all nine samples twice.
         if (dx || dz) {
           const x=body.x+dx,z=body.z+dz;
-          let floor=landingSurface(x,z,people);
+          let floor=landingSurface(x,z,people,objects,priorFeet);
           if (floor!==-Infinity) {body.x=x;body.z=z;}
           else if (dx && dz) {
-            floor=landingSurface(x,body.z,people);
+            floor=landingSurface(x,body.z,people,objects,priorFeet);
             if (floor!==-Infinity) {body.x=x;body.vz=0;}
             else {
-              floor=landingSurface(body.x,z,people);
+              floor=landingSurface(body.x,z,people,objects,priorFeet);
               if (floor!==-Infinity) {body.z=z;body.vx=0;}
             }
           }
           if (floor!==-Infinity) body.ground=floor;
           else body.vx=body.vz=0;
-        } else if (!i && !body.grounded) {
-          // A standing jump may span a scene update (for example a new road).
-          const floor=support(body.x,body.z,Infinity);
+        } else if (!body.grounded || body.riding) {
+          const floor=landingSurface(body.x,body.z,people,objects,priorFeet);
           if (floor!==-Infinity) body.ground=floor;
         }
         if (body.grounded && body.feet>body.ground+.025) body.grounded=false;
         if (body.grounded || (body.lift<=0 && body.feet<=body.ground+1e-7)) {
           if (!body.grounded) {
             body.landing=clamp(-body.lift/1.17,0,1);
-            body.vertical=reduceMotion?.matches ? 0 : -.58*body.landing;
+            body.vertical=reduceMotion?.matches ? 0 : -.29*body.landing;
             body.height=body.ground;
           }
           body.feet=body.ground;
@@ -352,7 +414,8 @@ window.TideCamera = (() => {
       const mx=body.x-ox,mz=body.z-oz,distance=Math.hypot(mx,mz);
       const actual=dt ? distance/dt : 0;
       const runFraction=clamp((actual-walkSpeed)/(runSpeed-walkSpeed),0,1);
-      body.gait=ease(body.gait,body.grounded?clamp(actual/walkSpeed,0,1):0,20);
+      if (!body.grounded || actual<.01) body.sliding=false;
+      body.gait=ease(body.gait,body.grounded && !body.sliding?clamp(actual/walkSpeed,0,1):0,20);
       body.sprint=ease(body.sprint,runFraction,11);
       if (distance>1e-7) {
         body.moveForward=(s*mx-c*mz)/distance;
@@ -366,11 +429,11 @@ window.TideCamera = (() => {
         // Critically damp the eye on uneven ground and compress briefly on impact.
         const lag=body.height-body.ground, omega=36, decay=Math.exp(-omega*dt);
         const impulse=body.vertical+omega*lag;
-        body.height=body.ground+clamp((lag+impulse*dt)*decay,-.017,.017);
+        body.height=body.ground+clamp((lag+impulse*dt)*decay,-.0085,.0085);
         body.vertical=(body.vertical-omega*impulse*dt)*decay;
       }
       pose();
-      if (forward || side || body.gait || body.sprint || body.vx || body.vz ||
+      if (forward || side || body.sliding || body.slide || body.riding || body.gait || body.sprint || body.vx || body.vz ||
           !body.grounded || body.landing || Math.abs(body.height-body.ground)>.00004 ||
           Math.abs(body.vertical)>.001) requestDraw();
       else if (!yaw && !pitch) previousTick=null;

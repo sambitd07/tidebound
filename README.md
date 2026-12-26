@@ -17,7 +17,7 @@ The development server listens on loopback and keeps rooms in memory. Stopping i
 
 ## Explore
 
-Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and press Space to jump. Escape returns to the board. Walking is local to your browser. Use **Guide** for the board rules.
+Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Escape returns to the board. Walking is local to your browser. Use **Guide** for the board rules.
 
 ## Tests
 
