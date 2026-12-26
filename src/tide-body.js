@@ -34,19 +34,35 @@ const tideBodyMesh = (() => {
       triangle(a[i],a[j],b[j]);triangle(a[i],b[j],b[i]);
     }
   }
+  // Pull the camera's solved world joints into rig coordinates. The
+  // renderer then applies the same profiles and colour as during a stride.
+  function solved(p){
+    const x=(p[0]-ox)/unit,z=(p[2]-oz)/unit;
+    return [cs*x+sn*z,(p[1]-oy)/unit,sn*x-cs*z];
+  }
+  let view;
+  function depth(p){
+    return view.x*p[0]+view.y*(p[1]-view.eye)+view.z*p[2];
+  }
   // Each limb is a single faceted form with a rounded end.
   function bone(a,b,profile,n=7){
     const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
-    const len=hypot(dx,dy,dz)||1, span=hypot(dy,dz)||1;
-    const rightX=span/len,rightY=-dx*dy/(len*span),rightZ=-dx*dz/(len*span);
+    // Drop whole limbs behind the camera. The renderer clips any limb
+    // crossing the near plane, so a raised arm never disappears in pieces.
+    if(view&&Math.max(depth(a),depth(b))<-24)return;
+    const len=hypot(dx,dy,dz), span=hypot(dy,dz);
+    if(len<1e-6)return;
+    const lateral=span<1e-6;
+    const across=lateral?1:span;
+    const rightX=span/len,rightY=lateral?1:-dx*dy/(len*across),rightZ=-dx*dz/(len*across);
     let first,last;
     for(const [t,w,h] of profile){
       const ring=[];
       for(let i=0;i<n;i++){
         const angle=i*2*PI/n;
         const q=w*cos(angle),r=h*sin(angle);
-        ring.push(point(a[0]+t*dx+q*rightX,a[1]+t*dy+q*rightY-r*dz/span,
-                        a[2]+t*dz+q*rightZ+r*dy/span));
+        ring.push(point(a[0]+t*dx+q*rightX,a[1]+t*dy+q*rightY-r*dz/across,
+                        a[2]+t*dz+q*rightZ+r*(lateral?1:dy/across)));
       }
       if(last)join(last,ring);else first=ring;
       last=ring;
@@ -57,19 +73,41 @@ const tideBodyMesh = (() => {
     }
   }
 
-  function hand(wrist,side,down,flop){
-    const bend=1.32*down+flop*.39;
-    const end=offset(wrist,-side*(2+flop),2-13*sin(bend),13*cos(bend));
-    bone(wrist,end,[[0,4.4,4.3],[.35,7,6.5],[.71,7.2,6.5],[1,4.1,3.9]],8);
+  function toward(p,t,x,y,z){
+    p[0]=mix(p[0],x,t);p[1]=mix(p[1],y,t);p[2]=mix(p[2],z,t);
   }
 
-  function upperBody(bob,back,slide,drop){
+  // Right cross. The elbow leads the wrist out of the wind-up, then the
+  // shoulder follows through as the hand starts returning to guard.
+  function strikeArms(shoulder,elbow,wrist,side,t,pitch,height){
+    const guard=ease(t/.14)*(1-ease((t-.53)/.47));
+    const punch=ease((t-.14)/.25)*(1-ease((t-.45)/.34));
+    if(side<0){
+      toward(shoulder,guard,-20,height-24,-12-5*punch);
+      toward(elbow,guard,-34,height-44,12);
+      toward(wrist,guard,-27,height-20,32-6*punch);
+      return 0;
+    }
+    const drive=ease((t-.09)/.3)*(1-ease((t-.48)/.34));
+    const recoil=ease((t-.39)/.13)*(1-ease((t-.52)/.32));
+    const dx=cos(pitch),dy=sin(pitch);
+    toward(shoulder,guard,21-5*drive,height-23+9*drive,-17+19*drive);
+    toward(elbow,guard,39-22*drive,height-44+(32+29*dy)*drive,2+33*dx*drive);
+    toward(wrist,guard,34-26*punch+3*recoil,height-26+(21+61*dy)*punch,26+(62*dx-26)*punch);
+    return punch;
+  }
+
+  function upperBody(bob,back,slide,drop,rig,weight){
     const waist=[0,79+bob*.55-65*slide,back+23*slide];
     const chest=[0,149+bob-drop,back-2];
+    if(rig){
+      toward(waist,weight,...solved(rig.pelvis));
+      toward(chest,weight,...solved(rig.chest));
+    }
     bone(waist,chest,[[0,14,10],[.15,17,12],[.5,15,11],[.86,21,13],[1,14,10]],9);
   }
 
-  function leg(side,phase,gait,sprint,forward,strafe,bob,back,air,rise,impact,slide){
+  function leg(side,phase,gait,sprint,forward,strafe,bob,back,air,rise,impact,slide,rig,weight){
     // At sprint speed only the centre of each stance is in contact.
     // The foot recovers behind the body, then reaches for the next stride.
     const wave=side*sin(phase), step=side*cos(phase);
@@ -94,12 +132,25 @@ const tideBodyMesh = (() => {
     const bend=.5*Math.sqrt(Math.max(0,86*86-dx*dx-span*span));
     const knee=[(hip[0]+ankle[0])*.5,(hip[1]+ankle[1])*.5+bend*dz/span,
                 (hip[2]+ankle[2])*.5+bend*dy/span];
-    bone(hip,knee,[[0,8,9],[.63,7.4,7.8],[1.12,6.8,7]],7);
-    bone(knee,ankle,[[0,7,7],[.38,7.2,7],[1.06,5.5,5.8]],7);
     // Push off the toe and point it slightly downward in flight. Keep
     // the foot level at ground contact, including on landing.
     const roll=flight*9+tuck*(4+3*rise);
     const heel=offset(foot,0,4+roll,-6),toe=offset(foot,side*(3+flight*4+2*air),3,20);
+    if(rig){
+      const suffix=side<0?'L':'R';
+      const joint=solved(rig['ankle'+suffix]),tip=solved(rig['foot'+suffix]);
+      toward(hip,weight,...solved(rig['hip'+suffix]));
+      toward(knee,weight,...solved(rig['knee'+suffix]));
+      toward(ankle,weight,...joint);
+      // The foot joint is the centre of the shoe. Orient its long axis
+      // from the ankle instead of retaining the standing player's heading.
+      const fx=tip[0]-joint[0],fz=tip[2]-joint[2],length=hypot(fx,fz);
+      const x=length>1e-5?fx/length:0,z=length>1e-5?fz/length:1;
+      toward(heel,weight,...offset(tip,-10*x,0,-10*z));
+      toward(toe,weight,...offset(tip,14*x,0,14*z));
+    }
+    bone(hip,knee,[[0,8,9],[.63,7.4,7.8],[1.12,6.8,7]],7);
+    bone(knee,ankle,[[0,7,7],[.38,7.2,7],[1.06,5.5,5.8]],7);
     bone(heel,toe,[[0,5,4],[.24,7.6,5.75],[.65,8,5.1],[.91,7.3,4.8],[1,4.6,3.5]],8);
   }
 
@@ -108,27 +159,46 @@ const tideBodyMesh = (() => {
     if(!pose || !state)return null;
     const {eye,right,base,pitch=0,aspect=1.78,stridePhase:phase=0,gait=0,sprint=0}=pose;
     color=pigment(state.players.find(p=>p.id==='me')?.color||'#409b8b');
-    count=0; cs=right[0];sn=right[2];
+    // The camera rolls during a knockdown. Keep the rig on the ground
+    // by resolving the hit in the unrolled horizontal frame.
+    count=0;
+    cs=pose.heading==null?right[0]:cos(pose.heading);
+    sn=pose.heading==null?right[2]:sin(pose.heading);
+    const fall=clip(pose.fall??0),punch=clip(pose.punch??0);
+    const aim=Math.max(-1.12,Math.min(1.12,pitch));
+    const rig=pose.ragdoll,dir=pose.forward;
+    // Only blend at the hand-off to the walk rig. The physics solver
+    // already performs its own ground contact and recovery.
+    const weight=rig?ease((pose.fall??1)/.12):0;
+    if(weight){
+      // Rotate limb cross-sections with the shoulder line as the body
+      // rolls, independent of where the player looks.
+      const dx=rig.shoulderR[0]-rig.shoulderL[0],dz=rig.shoulderR[2]-rig.shoulderL[2];
+      const angle=Math.atan2(sn,cs)+weight*Math.atan2(cs*dz-sn*dx,cs*dx+sn*dz);
+      cs=cos(angle);sn=sin(angle);
+    }
+    view=null;
     // slide already includes camera easing and remains nonzero as momentum
     // ends. Keep it continuous during a release, interruption or jump.
     const slide=clip(pose.slide??0);
-    const eyeHeight=pose.eyeHeight??(.0825-.0365*slide);
-    const drop=165-eyeHeight/unit;
+    const eyeHeight=pose.eyeHeight??mix(.0825-.0365*slide,.023,fall);
+    const drop=73*slide;
     ox=eye[0];oz=eye[2];oy=base?.[1]??eye[1]-eyeHeight;
+    if(rig&&dir)view={x:cs*dir[0]+sn*dir[2],y:dir[1],z:sn*dir[0]-cs*dir[2],eye:(eye[1]-oy)/unit};
     // base[1] already follows ballistic elevation. Only the camera's
     // residual bob and compression should change the upper body's pose.
     const bob=Math.max(-17,Math.min(17,(eye[1]-oy-eyeHeight)/unit));
     const air=pose.grounded===false?ease((pose.jumpHeight||0)/.095):0;
     const rise=Math.max(-1,Math.min(1,(pose.verticalSpeed||0)/1.17));
     const impact=clip(pose.landing||0);
-    const cycle=gait*(1-air)*(1-.6*impact)*(1-slide);
+    const cycle=gait*(1-air)*(1-.6*impact)*(1-slide)*(1-fall);
     const down=ease((-pitch-.08)/1.03),back=-13-6*down;
     const narrow=1-ease((aspect-.5)/1.15);
     const breath=typeof calm!=='undefined'&&calm.matches?0:.48*sin(timeSeconds*2.8);
     const forward=pose.moveForward??1,strafe=pose.moveRight??0;
-    upperBody(bob,back,slide,drop);
+    upperBody(bob,back,slide,drop,rig,weight);
     for(const side of [-1,1]){
-      leg(side,phase,cycle,sprint,forward,strafe,bob,back,air,rise,impact,slide);
+      leg(side,phase,cycle,sprint,forward,strafe,bob,back,air,rise,impact,slide,rig,weight);
       // The hand trails the elbow, then drops and rebounds on landing.
       const swing=-side*sin(phase-.22)*cycle;
       const drag=-side*sin(phase-.72)*cycle;
@@ -149,11 +219,22 @@ const tideBodyMesh = (() => {
       elbow[1]-=drop+4*slide;
       elbow[2]+=6*slide;
       wrist[0]+=side*7*slide;
-      wrist[1]-=drop+(8-5*down)*slide-4*slide*(1-slide);
+      wrist[1]-=drop+(8-18*down)*slide-4*slide*(1-slide);
       wrist[2]+=(3+11*down)*slide;
+      const extension=punch?strikeArms(shoulder,elbow,wrist,side,punch,aim,165+bob-drop):0;
+      if(slide)wrist[1]=Math.max(9+9*down,wrist[1]);
+      const bend=mix(1.32*down+flop*.39,-aim,extension);
+      const fist=offset(wrist,-side*(2+flop),2-13*sin(bend),13*cos(bend));
+      if(rig){
+        const suffix=side<0?'L':'R';
+        toward(shoulder,weight,...solved(rig['shoulder'+suffix]));
+        toward(elbow,weight,...solved(rig['elbow'+suffix]));
+        toward(wrist,weight,...solved(rig['wrist'+suffix]));
+        toward(fist,weight,...solved(rig['hand'+suffix]));
+      }
       bone(shoulder,elbow,[[0,8.3,8],[.55,7,7],[1.12,6,6]],8);
       bone(elbow,wrist,[[0,6.1,6.1],[.38,6,6],[1,4.4,4.4]],8);
-      hand(wrist,side,down,flop);
+      bone(wrist,fist,[[0,4.4,4.3],[.35,7,6.5],[.71,7.2,6.5],[1,4.1,3.9]],8);
     }
     return stream.subarray(0,count);
   };

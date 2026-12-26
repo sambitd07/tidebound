@@ -11,7 +11,7 @@ struct Output {
  @builtin(position) clip:vec4f,
  @location(0) pos:vec3f,
  @location(1) tint:vec3f,
- @location(2) kind:f32,
+ @location(2) @interpolate(flat) kind:f32,
  @location(3) uv:vec2f,
  @location(4) @interpolate(flat) actor:u32
 }
@@ -146,7 +146,7 @@ fn present(color:vec3f,ndc:vec2f,time:f32)->vec4f{
  let l=cam.sun.xyz;let h=normalize(v+l);
  var n=normalize(cross(dpdx(p),dpdy(p)));if(dot(n,v)<0.){n=-n;}
  let footprint=max(length(dpdx(p)),length(dpdy(p)));
- if(inData.kind< -1.){return present(skyColor(normalize(p),time),ndc,time);}
+ if(inData.kind< -1.5){return present(skyColor(normalize(p),time),ndc,time);}
  if(inData.kind>=2.){
   return present(pow(max(inData.tint,vec3f(0.)),vec3f(2.2)),ndc,time);
  }
@@ -227,6 +227,10 @@ fn present(color:vec3f,ndc:vec2f,time:f32)->vec4f{
   rgb*=dieShade(p,cam.dieA)*dieShade(p,cam.dieB);
  }
  rgb=litWorld(rgb,p,n,v,inData.kind,time);
+ if(water&&cam.walk.w>.5){
+  // At grazing incidence the unresolved surface reflects the sky.
+  rgb=mix(tideHorizon(-v),rgb,smoothstep(.024,.078,v.y));
+ }
  if(cam.sun.w<.98&&cam.lights[0].w>0.){rgb+=fireGlow(p,time);}
  if(inData.actor==3u){
   rgb+=vec3f(.19,.101,.033)*pow(1.-nv,2.5)+.22*albedo;
@@ -563,7 +567,7 @@ function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
  for(let i=0;i<mesh.length;i+=stride*3){
   if(cull&&i%batchLength===0&&outside(batches[i/batchLength])){i+=batchLength-stride*3;continue}
   // Moving boats must not leave static shadows at their berths.
-  if(mesh[i+6]<0||(atlas&&mesh[i+7]<=-26)||(solidsOnly&&(mesh[i+7]===-10||mesh[i+7]===-1)))continue;
+  if(mesh[i+6]<0||(atlas&&mesh[i+7]<=-26)||(solidsOnly&&(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+7]===-12)))continue;
   let dx=0,dz=0,lift=0,rise=1;
   if(!atlas&&mesh[i+7]>0&&!calm.matches){
    const t=bound((time-mesh[i+7])*1.65,0,1),ease=t*t*(3-2*t);
@@ -606,6 +610,7 @@ function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
   if(Math.abs(det)<1e-8)return;
   const ux=by/det,uy=-bx/det,vx=-ay/det,vy=ax/det;
   const ad=p[5]-d0,bd=p[8]-d0;
+  const crown=solidsOnly&&mesh[i+7]===-11;
   let ink=0;
   if(!atlas){
    const u=i+stride,w=u+stride;
@@ -622,6 +627,7 @@ function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
    for(let x=left;x<=right;x++,index++,u+=ux,vv+=vx){
     if(u<-.00001||vv<-.00001||u+vv>1.00001)continue;
     const z=d0+ad*u+bd*vv;
+    if(crown){recordCanopy(index,z,z);continue}
     if(z>depth[index]){
      if(!atlas&&mesh[i+6]>=3&&((index*73)%101)/101>mesh[i+6]-3)continue;
      depth[index]=z;if(!atlas)pixels[index]=ink
@@ -823,17 +829,34 @@ const maskedTokens=new Set();
 // rotor tips and grazing sheep for walking, without changing dice physics,
 // baked lighting or the terrain surface used for placement.
 let sweptHeights,propHeights,robberHop;
+// A height map alone treats every canopy as a wall down to the ground.
+// Retain both sides of suspended geometry in the cells it actually spans.
+const canopies=new Map();
+function recordCanopy(cell,low,top){
+ const volume=canopies.get(cell);
+ if(!volume)canopies.set(cell,{low,top});
+ else{
+  volume.low=Math.min(volume.low,low);
+  volume.top=Math.max(volume.top,top)
+ }
+}
+function overheadAt(x,z){
+ if(Math.abs(x)>=6||Math.abs(z)>=6)return null;
+ const u=Math.floor((x+6)*atlasSize/12),v=Math.floor((z+6)*atlasSize/12);
+ return canopies.get(v*atlasSize+u)??null
+}
 // Rasterize solid scenery independently from the visual relief. Stamping
 // vertices also catches thin stems and stone tips between pixel centers.
 function addSolids(grid,mesh){
  raster(mesh,grid,atlasSize,atlasSize,null,0,null,true);
  for(let i=0;i<mesh.length;i+=stride){
-  if(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+7]<=-26||mesh[i+6]<0)continue;
+  if(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+7]===-12||mesh[i+7]<=-26||mesh[i+6]<0)continue;
   const u=Math.floor((mesh[i]+6)*atlasSize/12);
   const v=Math.floor((mesh[i+2]+6)*atlasSize/12);
   if(u<0||v<0||u>=atlasSize||v>=atlasSize)continue;
   const k=v*atlasSize+u;
-  grid[k]=Math.max(grid[k],mesh[i+1])
+  if(mesh[i+7]===-11)recordCanopy(k,mesh[i+1],mesh[i+1]);
+  else grid[k]=Math.max(grid[k],mesh[i+1])
  }
 }
 function buildMotionHull(mesh){
@@ -849,13 +872,15 @@ function buildMotionHull(mesh){
   const x=mesh[i],y=mesh[i+1],z=mesh[i+2],u=mesh[i+8],v=mesh[i+9];
   if(tag===-12){
    // The sail revolves around a horizontal axle at y=.315. Sample
-   // its upper semicircle finely enough to cover even oblique sails.
+   // the swept disc to leave room below its raised outer edges.
    const radius=Math.hypot(u,y-.315);
    if(radius<.17)continue;
    const c=Math.cos(v),s=Math.sin(v),n=Math.ceil(4*radius/step);
    for(let j=-n;j<=n;j++){
     const d=radius*j/n;
-    mark(x+(d-u)*c,.315+Math.sqrt(Math.max(0,radius*radius-d*d)),z+(d-u)*s)
+    const ax=Math.floor((x+(d-u)*c+6)/step),az=Math.floor((z+(d-u)*s+6)/step);
+    const extent=Math.sqrt(Math.max(0,radius*radius-d*d));
+    recordCanopy(az*atlasSize+ax,.315-extent,.315+extent)
    }
   }else if(y>.17){
    // Use the union of the two ends of a stride and the neutral pose.
@@ -948,6 +973,7 @@ function rebuildScene(board){
   material=.73;
   landscape=new Float32Array(verts);
   batches=boundsFor(landscape);
+  canopies.clear();
   sweptHeights=buildMotionHull(landscape);
   addSolids(sweptHeights,landscape.subarray(propsStart));
   foliageBuffer?.destroy();foliageBuffer=null;foliagePatches=[];

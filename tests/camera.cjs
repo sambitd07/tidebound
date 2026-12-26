@@ -609,13 +609,20 @@ key('KeyC');step(60);
 assert(!active().sliding);
 key('KeyC',false);
 runner.exitRoam();step();
-// A low solid object is significant at half scale. The same geometry as
-// part of a road or grass layer remains passable in the dedicated mask.
+// A low rock raises the soles. Camera movement stays smooth crossing either edge.
 global.collisionHeight=(x,z)=>Math.abs(z-.84)<.04?.12:.1;
 runner.worldChanged(512);
 runner.enterRoam();step();
-key('KeyW');key('ShiftLeft');step(13);key('KeyC');step(45);
-assert(active().base[2]>.90 && !active().sliding);
+key('KeyW');key('ShiftLeft');step(13);key('KeyC');
+let lastHeight=active().eye[1], highest=.10, maxStep=0;
+for (let i=0;i<58;i++) {
+  step();
+  highest=Math.max(highest,active().base[1]);
+  maxStep=Math.max(maxStep,Math.abs(active().eye[1]-lastHeight));
+  assert(active().grounded);
+  lastHeight=active().eye[1];
+}
+assert(highest>.119 && maxStep<.014 && active().base[2]<.73);
 runner.exitRoam();step();
 delete global.collisionHeight;
 global.movingObstacles=()=>[{x:0,z:.72,r:.06,low:.1,top:.18}];
@@ -629,6 +636,110 @@ step(20);
 assert(active().base[2]<.60 && active().grounded);
 runner.exitRoam();step();
 delete global.movingObstacles;
+// Raised geometry has a distinct underside and top. Standing cannot pass,
+// a sliding player can coast in, remain tucked at rest and rise on exit.
+global.collisionHeight=()=>.1;
+global.overheadAt=(x,z)=>z>.53&&z<.87 ? {low:.164,top:.215} : null;
+runner.worldChanged(512);
+assert(!runner.canStand(0,.67) && runner.canStand(0,.67,1));
+runner.enterRoam();step();
+key('KeyW');key('ShiftLeft');step(50);
+assert(active().base[2]>.89);
+runner.exitRoam();step();
+runner.enterRoam();step();
+key('KeyW');key('ShiftLeft');step(22);
+key('KeyC');step(22);
+assert(active().base[2]<.83 && active().base[2]>.59);
+key('KeyW',false);key('ShiftLeft',false);key('KeyC',false);step(30);
+assert(active().slide>.8 && active().eye[1]<.164 && !active().sliding);
+key('Space');step(5);
+assert(active().grounded && active().eye[1]<.164);
+key('Space',false);
+key('KeyW');key('ShiftLeft');step(120);
+assert(active().base[2]<.48 && active().slide===0);
+runner.exitRoam();step();
+// Don't jump through a high canopy. Returning to the ground restores control.
+global.overheadAt=()=>({low:.245,top:.31});
+runner.worldChanged(512);
+runner.enterRoam();step();
+key('Space');
+let bump=0;
+for(let i=0;i<45;i++) {step();bump=Math.max(bump,active().eye[1]);}
+assert(bump>.20 && bump<.245 && active().grounded);
+runner.exitRoam();step();
+delete global.overheadAt;
+delete global.collisionHeight;
+// Combat uses Explore input exclusively. Falling stops motion immediately,
+// leaves Escape available and restores the previous aim on recovery.
+let punches=0;
+let combat={active:false};
+window.TideCombat={punch(){punches++;},local(){return combat;}};
+fire(doc,'mousedown',{button:0});
+assert(key('KeyF'));assert.equal(punches,0);
+runner.worldChanged(512);runner.enterRoam();step();
+fire(doc,'mousedown',{button:2});
+assert.equal(punches,0);
+fire(doc,'mousedown',{button:0});
+key('KeyF');
+fire(window,'keydown',{code:'KeyF',key:'f',repeat:true});
+assert.equal(punches,2);
+combat={active:true,punch:.33};
+runner.combatChanged();step();
+assert(active().punch===.33 && runner.moving);
+const originalAim=active().forward.slice();
+key('KeyW');step(8);
+combat={active:true,fall:1,hitX:1,hitZ:0};
+runner.combatChanged();step();
+const dropped=active().base.slice();
+near(active().eyeHeight,.023);
+assert(active().fall===1 && active().hitX===1 && active().pitch>0);
+near(dot(active().right,active().up),0);near(dot(active().right,active().forward),0);
+key('KeyF');key('Space');key('KeyW');
+fire(doc,'mousedown',{button:0});
+fire(doc,'mousemove',{movementX:125,movementY:25});step(18);
+assert.equal(punches,2);
+assert.deepEqual(active().base,dropped);
+combat={active:false};
+step(2);
+assert(!active().fall && !runner.moving);
+near(dot(originalAim,active().forward),1);
+// A solved knockdown moves the eyes and tilts the view without moving the
+// authoritative feet or feeding simulated pitch back into the solver.
+let resets=0, simulated=null;
+window.TidePlayers={localRagdoll(p,clock){
+  assert(Number.isFinite(clock) && Math.abs(clock-performance.now()/1000)<.1);
+  if (!p) {resets++;return null;}
+  near(p.pitch,-.115);
+  assert.deepEqual(p.base,dropped);
+  const [x,y,z]=p.base;
+  simulated={head:[x+.03,y+.041,z+.025],chest:[x+.016,y+.023,z+.012],pelvis:[x,y+.01,z]};
+  return simulated;
+}};
+combat={active:true,fall:.8,hitX:1,hitZ:0};
+runner.combatChanged();step();
+assert.equal(active().ragdoll,simulated);
+assert.deepEqual(active().eye,simulated.head);
+assert.deepEqual(active().base,dropped);
+near(active().lookPitch,-.115);
+assert(active().pitch>active().lookPitch && active().roll>0);
+near(dot(active().right,active().up),0);
+near(dot(active().forward,active().up),0);
+const firstRoll=active().roll;
+combat.fall=.25;
+step();
+near(active().roll,firstRoll);
+combat={active:false};
+step();
+assert.equal(resets,1);
+assert(!active().ragdoll);
+near(dot(originalAim,active().forward),1);
+combat={active:true,fall:.7};
+runner.combatChanged();step();
+key('Escape');step();
+assert.equal(resets,2);
+delete window.TidePlayers;
+assert(!runner.roam);
+delete window.TideCombat;
 let lockFailures=0;
 shell.addEventListener('roamlockerror',()=>lockFailures++);
 player.requestPointerLock=()=>{throw new Error('Mouse capture denied')};

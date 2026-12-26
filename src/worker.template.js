@@ -274,7 +274,17 @@ function action(s,id,a){
  awards(s);return}
  if(s.phase==='robber'){
  requireGame(a.type==='move'&&validIndex(a.at,s.board.tiles)&&a.at!==s.robber,'Choose another hex');
- let targets=victims(s,id,a.at);if(targets.length){let victim=targets.length===1?targets[0]:targets.find(x=>x.id===a.target);requireGame(victim,'Select a victim');let k=random(total(victim.hand)),g=victim.hand.findIndex(n=>(k-=n)<0);victim.hand[g]--;p.hand[g]++}
+ const targets=victims(s,id,a.at);
+ if(targets.length){
+  const victim=targets.find(q=>q.id===a.target);
+  requireGame(victim,'Choose a neighboring player');
+  requireGame(Number.isInteger(a.pick)&&a.pick>=0&&a.pick<total(victim.hand),'Choose a face-down card');
+  // Shuffle individual resource cards privately. Never persist or return their order.
+  const cards=victim.hand.flatMap((count,good)=>Array(count).fill(good));
+  const good=shuffle(cards)[a.pick];
+  victim.hand[good]--;
+  p.hand[good]++;
+ }else requireGame(a.target===undefined&&a.pick===undefined,'No eligible player on this tile');
  s.robber=a.at;s.phase=s.resume;addLog(s,p.name+' moved the robber to tile '+(a.at+1)+(targets.length?' and stole one good.':'.'));checkWinner(s,p);return}
  if(a.type==='play'){
  let index=p.cards.indexOf(a.card);requireGame(['roll','build'].includes(s.phase)&&!s.played&&index>=0&&a.card!=='Point','Card unavailable');
@@ -335,6 +345,9 @@ const poseLimits={
  gait:[0,1], sprint:[0,1], slide:[0,1], jumpHeight:[0,5], stridePhase:[0,6.29],
  moveForward:[-1.000001,1.000001], moveRight:[-1.000001,1.000001], t:[0,1000]
 };
+const optionalPoseLimits={punch:[0,1],fall:[0,1],hitX:[-1,1],hitZ:[-1,1],swing:[0,4294967295]};
+const poseFields=new Set(['grounded',...Object.keys(poseLimits),...Object.keys(optionalPoseLimits)]);
+const poseRanges=Object.entries({...poseLimits,...optionalPoseLimits});
 function validatePresence(a){
  requireGame(Array.isArray(a.frames)&&a.frames.length<=10,'Invalid pose batch');
  requireGame(a.leave===undefined||a.leave===true&&a.frames.length===0,'Invalid leave');
@@ -352,10 +365,11 @@ function validatePresence(a){
  }
  let last=-1;
  for(const frame of a.frames){
-  requireGame(frame&&typeof frame.grounded==='boolean'&&Object.keys(frame).length===14,'Invalid pose');
-  for(const [k,[min,max]] of Object.entries(poseLimits)){
+  requireGame(frame&&typeof frame.grounded==='boolean'&&Object.keys(frame).every(k=>poseFields.has(k)),'Invalid pose');
+  for(const [k,[min,max]] of poseRanges){
    const value=frame[k];
-   requireGame(Number.isFinite(value)&&value>=min&&value<=max,'Invalid pose value');
+   if(value===undefined&&Object.hasOwn(optionalPoseLimits,k))continue;
+   requireGame(Number.isFinite(value)&&value>=min&&value<=max&&(k!=='swing'||Number.isInteger(value)),'Invalid pose value');
   }
   requireGame(frame.t>last,'Pose times must increase');
   last=frame.t;

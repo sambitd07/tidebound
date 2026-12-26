@@ -57,7 +57,15 @@ fn tideStars(ray:vec3f,time:f32)->vec3f {
  return mix(vec3f(.43,.63,1.),vec3f(1.,.87,.64),fract(chance*91.))*light*pulse*smoothstep(.955,1.,chance);
 }
 
+// Reflected sky and deep water meet at the geometric horizon. Extend the
+// same colour past the finite plane so its outer edges never pop into view.
+fn tideHorizon(ray:vec3f)->vec3f {
+ let deep=mix(vec3f(.006,.019,.047),vec3f(.017,.198,.275),cam.sun.w);
+ return mix(tideAir(ray),deep,.39*smoothstep(0.,.002,-ray.y));
+}
+
 fn skyColor(ray:vec3f,time:f32)->vec3f {
+ if(ray.y<0.){return tideHorizon(ray);}
  let day=cam.sun.w;
  let gold=cam.ambient.w;
  let sunDir=cam.sun.xyz;
@@ -147,11 +155,13 @@ fn coastDistance(q:vec2f, nearest:f32)->f32 {
 
 // Four crossing wave trains. Use analytic slopes to avoid screen derivatives
 // in a material-dependent branch and keep distant ripples smooth.
-fn oceanSlope(q:vec2f, time:f32, gust:f32)->vec2f {
+fn oceanSlope(q:vec2f, time:f32, gust:f32, width:f32)->vec2f {
  let u=vec4f(5.2,-3.6,15.8,9.);
  let w=vec4f(3.4,10.5,6.,-30.);
  let phase=q.x*u+q.y*w-time*vec4f(1.48,2.,2.5,3.36);
- let slope=cos(phase+vec4f(1.2,2.7,-2.,4.)*gust)*vec4f(.012,.005,.0028,.00145);
+ // Fade each wave train before its crest is narrower than a pixel.
+ let band=vec4f(1.)-smoothstep(vec4f(.031,.020,.012,.006),vec4f(.145,.091,.060,.034),vec4f(width));
+ let slope=cos(phase+vec4f(1.2,2.7,-2.,4.)*gust)*vec4f(.012,.005,.0028,.00145)*band;
  return vec2f(dot(u,slope),dot(w,slope));
 }
 
@@ -213,20 +223,23 @@ fn reefBed(q:vec2f,slope:vec2f,depth:f32,time:f32,detail:f32)->vec3f {
 
 const tideWaterWGSL = `
  if(water){
-  // The atmospheric pass fully obscures water beyond 40 world units.
-  if(cam.walk.w>0. && distance(p,cam.walk.xyz)>=40.){return present(tideAir(-v),ndc,time);}
+  if(cam.walk.w>0. && v.y<=.024){return present(tideHorizon(-v),ndc,time);}
   let q=p.xz;
   let gust=tideNoise(q*2.4+vec2f(-.16,.08)*time);
-  let calmSea=1.-smoothstep(.026,.32,footprint);
+  // A grazing view compresses entire wave trains into a handful of rows.
+  // Broaden reflections there instead of letting sharp highlights strobe.
+  let grazing=select(1.,smoothstep(.022,.24,v.y),cam.walk.w>0.);
+  let calmSea=grazing*(1.-smoothstep(.011,.045,footprint));
   let windStrength=.78+cam.weather.z*.52;
-  var slope=oceanSlope(q,time,gust)*windStrength*calmSea;
+  var slope=oceanSlope(q,time,gust,footprint)*windStrength*grazing;
   if(footprint<.013){
    let capillary=tideNoise(q*28.-vec2f(.64,.41)*time);
-   slope+=(.5-capillary)*vec2f(.075,-.047)*(1.-smoothstep(.003,.013,footprint));
+   slope+=(.5-capillary)*vec2f(.061,-.038)*grazing*(1.-smoothstep(.003,.013,footprint));
   }
   let coast=coastDistance(q,field.y);
   let shelf=exp(-coast*2.75);
   n=normalize(vec3f(-slope.x,1.,-slope.y));
+  fill=vec3f(.38,.47,.55);
   let ray=reflect(-v,n);
   let sky=tideAir(ray);
   let illumination=.06+.94*cam.sun.w;
@@ -252,7 +265,7 @@ const tideWaterWGSL = `
   let sparkle=smoothstep(.77,.98,facets)*smoothstep(.025,.145,dot(slope,vec2f(.46,.89)));
   radiance+=vec3f(.32,.49,.52)*sparkle*sun*(1.-shelf)*illumination*calmSea;
   albedo*=.87+.22*mix(.5,facets,calmSea);
-  rough=.29;
+  rough=.29+.22*(1.-calmSea);
   if(coast<.64){
    // Crossed bands concentrate sunlight on the shallows. Breakers travel
    // toward decreasing coast distance, losing definition on the beach.
@@ -380,8 +393,8 @@ function tideSkyFlat(ctx,w,h,time,cam) {
  }
  if(horizon>=h)return;
  const line=Math.max(0,horizon);
- const seaColor=ctx.createLinearGradient(0,line,0,Math.max(line+1,horizon+h*.76));
- seaColor.addColorStop(0,edge);
+ const seaColor=ctx.createLinearGradient(0,horizon,0,horizon+h*.76);
+ seaColor.addColorStop(0,color([33,58,91],[137,187,210],[194,130,94]));
  seaColor.addColorStop(.09,color([21,49,71],[47,117,145],[108,97,119]));
  seaColor.addColorStop(1,color([8,23,44],[18,79,101],[35,51,79]));
  ctx.fillStyle=seaColor;
@@ -393,17 +406,21 @@ function tideSkyFlat(ctx,w,h,time,cam) {
   const k=lens/depth;
   const px=w/2+k*(dx*r[0]+dy*r[1]+dz*r[2]);
   const py=h/2-k*(dx*u[0]+dy*u[1]+dz*u[2]);
-  if(py>=line && py<h && px>=0 && px<w)ctx.fillRect(px,py,Math.min(28,len*k),Math.min(3,.012*k));
+  const size=Math.min(26,len*k);
+  if(py<line||py>=h||px< -size||px>w||size<=.25)return;
+  // Keep subpixel highlights from popping in as the horizon moves.
+  ctx.globalAlpha=Math.min(1,(py-horizon)/(.082*h))*Math.min(1,size*.24);
+  ctx.fillRect(px-size*.5,py,size,Math.min(2.3,.012*k));
  }
  ctx.fillStyle='rgba(171,220,243,'+(.06+.26*day)+')';
  for(let i=1;i<=790;i++){
   const phase=i*7.61+time*1.32;
-  const len=.132*Math.sin(phase);
+  const len=.12*Math.sin(phase);
   if(len>0)wave(i*7.467%19-9.5,i*3.681%19-9.5+.036*Math.cos(phase),len);
  }
  ctx.fillStyle='rgba(217,255,244,'+(.19+.53*day)+')';
  for(const [x,z,phase] of tideShelfCache?.crests||[]){
-  const len=.072*Math.cos(phase+time*2.25);
+  const len=.064*Math.cos(phase+time*2.25);
   if(len>0)wave(x,z,len);
  }
 }

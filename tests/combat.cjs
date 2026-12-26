@@ -1,0 +1,34 @@
+const assert=require('node:assert/strict');
+const source=require('node:fs').readFileSync(__dirname+'/../src/tide-combat.js','utf8');
+let now=1000,blocked=false,updates=0;
+const surface=new EventTarget(),window={},document={getElementById:()=>surface};
+const cam={roam:{base:[0,.1,0],slide:0},combatChanged(){updates++}};
+new Function('window','cam','document','performance','tideTagOccluded',source)(window,cam,document,{now:()=>now},()=>blocked);
+const {local,punch,observe}=window.TideCombat;
+punch();
+assert.equal(local().swing,1);now+=180;
+assert(local().punch>.4);
+punch();assert.equal(local().swing,1);
+now+=440;
+assert.equal(local().active,false);
+const incoming={id:'other',x:0,y:.1,z:.095,pitch:0,heading:0,fall:0,slide:0,punch:.4,swing:1};
+for(const invalid of [{z:.19},{z:.107},{heading:Math.PI},{y:.27},{punch:.03},{swing:0},{fall:1}]){
+ observe([{...incoming,...invalid}]);now+=600;
+ assert.equal(local().fall,0);
+ surface.dispatchEvent(new Event('roamchange'));
+}
+blocked=true;observe([incoming]);now+=600;assert.equal(local().fall,0);
+blocked=false;observe([incoming]);assert(!local().active,'one hit check per swing');
+observe([{...incoming,swing:2},{...incoming,id:'closer',z:.055,punch:0}]);
+assert(!local().active,'only the nearest explorer gets hit');
+now+=600;observe([{...incoming,swing:3}]);now+=190;
+assert.equal(local().fall,.5);
+assert.equal(local().hitZ,-1);
+punch();assert.equal(local().punch,0);
+now+=300;assert.equal(local().fall,1);
+now+=1100;assert(local().fall<1&&local().fall>0);
+now+=250;assert(!local().active);
+surface.dispatchEvent(new Event('roamchange'));
+cam.roam=null;punch();assert(!local().active);
+assert(updates>=2);
+console.log('Passed attacks, cooldown, reach, direction, cover, closest opponent, fall and recovery.');

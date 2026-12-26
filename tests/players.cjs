@@ -155,3 +155,111 @@ console.log('Live explorer roster, disconnect, scale, orientation, walk, run, ju
   assert.equal(children.size,0);
   console.log('Live name tags, safe text, head tracking, clip/occlusion and removal passed.');
 }
+// Run the production solver and renderer together. No body state may
+// survive a despawn or cause another impact during recovery.
+{
+  const solver=fs.readFileSync(__dirname+'/../src/tide-ragdoll.js','utf8');
+  const w={TidePresence:{peers:()=>peers}};
+  const {render,feet}=new Function('window','walkSurface','rgb','calm',
+    solver+'\n'+source+'\nreturn {render:tidePlayerMesh,feet:tidePlayerShadows}')(w,floor,rgb,{matches:false});
+  let head;
+  w.TidePlayerTags.update=items=>{head=items[0].head};
+  const frame=(time,extra={})=>{
+    peers=[{...pose,...extra}];
+    const data=render(time,state,cam);
+    assert.ok(data.every(Number.isFinite));
+    let minY=Infinity,maxY=-Infinity,fist=-Infinity,fistX=0;
+    for(let i=0;i<data.length;i+=10){
+      minY=Math.min(minY,data[i+1]);maxY=Math.max(maxY,data[i+1]);
+      if(pose.z-data[i+2]>fist){fist=pose.z-data[i+2];fistX=data[i]-pose.x}
+    }
+    assert.ok(head[1]>=minY&&head[1]<=maxY);
+    return {head,minY,maxY,fist,fistX};
+  };
+  const rest=frame(0),strike=frame(0,{punch:.39}),follow=frame(0,{punch:.46});
+  assert.ok(strike.fist>.073&&strike.fist<.09&&strike.fist>rest.fist+.022&&strike.fistX>0,'right fist extends');
+  assert.deepEqual(follow,strike);
+  assert.deepEqual(frame(0,{punch:1}),rest,'recovery returns both hands');
+  for(const hitX of [-1,1]){
+    let previous=rest;
+    for(let j=1;j<=108;j++){
+      const t=j/60;
+      const u=Math.max(0,Math.min(1,t/.38,(1.77-t)/.52));
+      const fall=u*u*(3-2*u);
+      const live=frame(t,{fall,hitX,hitZ:0});
+      assert.ok(live.minY>.095,'surface contact');
+      assert.ok((feet()[0].fall||0)===fall);
+      assert.ok(Math.hypot(...live.head.map((v,i)=>v-previous.head[i]))<.02,'continuous head and tag');
+      if(j===60){
+        assert.ok(live.head[1]<.13,'head rests near ground');
+        assert.ok((live.head[0]-pose.x)*hitX>.02,'impact direction drives collapse');
+      }
+      previous=live;
+    }
+    assert.deepEqual(previous,frame(1.8),'full recovery');
+  }
+  frame(2,{fall:1,hitX:1});
+  peers=[];
+  assert.equal(render(2.1,state,cam),null);
+  assert.deepEqual(frame(0),rest,'reconnect discards previous fall');
+  console.log('Right fist, directed ragdoll, name anchor, recovery and cleanup passed.');
+}
+
+// First-person simulation shares the remote skeleton. Its solver identity
+// cannot collide with a roster ID, even when the caller passes one.
+{
+  const solver=fs.readFileSync(__dirname+'/../src/tide-ragdoll.js','utf8');
+  const w={TidePresence:{peers:()=>peers}};
+  const render=new Function('window','walkSurface','rgb','calm',
+    solver+'\n'+source+'\nreturn tidePlayerMesh')(w,floor,rgb,{matches:false});
+  const local=w.TidePlayers.localRagdoll;
+  let remote;
+  w.TidePlayerTags.update=items=>{remote=items[0].head};
+  const p={...pose,seat:1};
+  const base=[p.x,p.y,p.z];
+  const sampleLocal=(extra,t)=>local({...p,...extra},t);
+  const sampleRemote=(extra,t)=>{
+    peers=[{...p,...extra}];
+    render(t,state,cam);
+    return remote;
+  };
+  const error=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  const standing=sampleLocal({},0);
+  assert.equal(Object.keys(standing).length,19);
+  assert.deepEqual(local({base,heading:0,pitch:1,lookPitch:0,seat:1},0),standing);
+  assert.ok(error(sampleRemote({},0),standing.head)<1e-8);
+  assert.equal(local(null),null);
+  assert.equal(local({base:[NaN,0,0]},0),null);
+  const hit={hitX:1,hitZ:0};
+  for(let i=1;i<=108;i++){
+    const t=i/60;
+    const u=Math.max(0,Math.min(1,t/.38,(1.77-t)/.52));
+    const current={...hit,fall:u*u*(3-2*u)};
+    const joints=sampleLocal(current,t);
+    assert.ok(Object.values(joints).flat().every(Number.isFinite));
+    assert.ok(error(joints.head,sampleRemote(current,t))<1e-8,'same solved head for local and remote');
+    assert.deepEqual(sampleLocal(current,t),joints,'same clock does not advance twice');
+  }
+  // An uninterrupted local body and one interrupted only by remote cleanup
+  // must have identical positions throughout the fall.
+  function knockdown(removePeers){
+    local(null);
+    const result=[];
+    for(let i=1;i<=60;i++){
+      const t=i/60;
+      const fall=Math.min(t/.38,1);
+      if(removePeers){
+        if(i%2)sampleRemote({fall,hitX:-1,hitZ:0},t);
+        else{peers=[];render(t,state,cam)}
+      }
+      result.push(sampleLocal({...hit,fall},t));
+    }
+    return result;
+  }
+  const intact=knockdown(false);
+  assert.deepEqual(knockdown(true),intact);
+  assert.ok(intact.at(-1).head[1]<.13&&intact.at(-1).head[0]>pose.x+.02);
+  local(null);
+  assert.deepEqual(sampleLocal({},0),standing);
+  console.log('First-person joints, shared physics, idempotent sampling and independent resets passed.');
+}

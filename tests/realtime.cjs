@@ -1,4 +1,4 @@
-﻿// Run with node tests/realtime.cjs. Two isolated clients exchange their
+// Run with node tests/realtime.cjs. Two isolated clients exchange their
 // actual binary payloads through a simulated unordered RTC data channel.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -78,6 +78,54 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  b.send({...f,t:now});
  assert(a.connected('b'));
  assert.equal(received.at(-1).id,'b');
+ // These updates change only the combat pose, inside the idle heartbeat
+ // window. Every transition, including the return to idle, must reach a.
+ const neutral={punch:0,fall:0,hitX:0,hitZ:0,swing:0};
+ function checkCombat(expected){
+  const pose=received.at(-1).pose;
+  for(const [key,value] of Object.entries(expected))assert.equal(pose[key],value,key);
+ }
+ checkCombat(neutral);
+ const next={...neutral};
+ for(const [key,value] of [['punch',.7321],['fall',1],['hitX',-1],['hitZ',.8765],
+                           ['swing',1],['swing',0xffffffff],['swing',0]]){
+  next[key]=value;
+  const count=received.length;
+  now+=15;b.send({...f,...next,t:now});
+  assert.equal(received.length,count+1,'lost isolated '+key+' change');
+  assert.equal(bch.sent.at(-1).byteLength,52);
+  checkCombat(next);
+ }
+ now+=15;b.send({...f,t:now});checkCombat(neutral);
+ const sent=bch.sent.length;
+ for(const invalid of [{punch:-.25},{fall:1.01},{hitX:1.1},{hitZ:NaN},{punch:null},
+                       {swing:1.5},{swing:-1},{swing:4294967296},{swing:'2'}]){
+  now+=2;b.send({...f,...invalid,t:now});
+ }
+ assert.equal(bch.sent.length,sent,'encoded invalid action');
+ const sample=bch.sent.at(-1),count=received.length;
+ function newer(length){
+  const copy=sample.slice(0,length),view=new DataView(copy);
+  view.setFloat64(8,now);view.setUint32(4,999);
+  return view;
+ }
+ for(const [offset,value] of [[40,-1],[42,10001],[44,-10001],[46,10001]]){
+  const bad=newer(52);
+  bad.setInt16(offset,value);
+  ach.onmessage({data:bad.buffer});
+ }
+ for(const length of [39,41,48,51])ach.onmessage({data:newer(length).buffer});
+ assert.equal(received.length,count,'accepted malformed extension');
+ // Construct an old sender's exact 40-byte frame and make sure a rejected
+ // packet did not consume this sequence number or timestamp.
+ const legacy=newer(40);
+ legacy.setInt16(16,2600);
+ ach.onmessage({data:legacy.buffer});
+ assert.equal(received.length,count+1);
+ assert.equal(received.at(-1).pose.x,1.3);
+ checkCombat(neutral);
+ ach.onmessage({data:legacy.buffer});
+ assert.equal(received.length,count+1,'accepted legacy replay');
  now+=1700;assert(!b.connected('a'));b.update(['a'],[msg]);assert.deepEqual(closed,['a']);assert.equal(pcs.length,2);
  now+=33;a.send({...f,t:now});assert(b.connected('a'));
  b.update([],[]);assert(!b.connected('a'));assert.equal(closed.length,2);assert(answerer.closed);
@@ -86,5 +134,5 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  a.close();b.close();pcs[2].finish();await flush();assert.deepEqual(a.drain(),[]);
  assert(pcs.every(p=>p.closed));
  assert.deepEqual(closed,['a','a','b']);
- console.log('Verified WebRTC signaling, late ICE, UUID matching, replay/spoof checks, 30 Hz motion, 400ms heartbeat, stale recovery, retries, close and unsupported browsers.');
+ console.log('Verified WebRTC signaling, late ICE, UUID matching, replay/spoof checks, 30 Hz motion, legacy and extended action packets, 400ms heartbeat, stale recovery, retries, close and unsupported browsers.');
 })().catch(e=>{console.error(e);process.exitCode=1});

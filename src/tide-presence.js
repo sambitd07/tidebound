@@ -2,13 +2,14 @@
 // Keep game turns and chat on their existing authenticated polling cadence.
 window.TidePresence = (() => {
  const tracks=new Map(), direct=new Map();
- const fields=['x','y','z','heading','pitch','gait','sprint','slide','jumpHeight','stridePhase','moveForward','moveRight'];
+ const fields=['x','y','z','heading','pitch','gait','sprint','slide','jumpHeight','stridePhase','moveForward','moveRight','punch','fall','hitX','hitZ'];
  const relayPeriod=160, relayDelay=190;
  let session;
  function pose(){
   const p=cam.roam, [x,y,z]=p.base;
-  const data={x,y,z,grounded:p.grounded};
-  for(const field of fields)data[field]=Math.round((data[field]??p[field])*10000)/10000;
+  const data={x,y,z,pitch:p.lookPitch??p.pitch,grounded:p.grounded,...window.TideCombat?.local()};
+  delete data.active;
+  for(const field of fields)data[field]=Math.round((data[field]??p[field]??0)*10000)/10000;
   return data;
  }
  function ingest(rows,now){
@@ -23,7 +24,7 @@ window.TidePresence = (() => {
    if(prev&&until-prev.time>1500)q.length=0;
    for(const frame of frames){
     const time=until-end+frame.t;
-    if(!q.length||time>q.at(-1).time)q.push({...frame,time,id});
+    if(!q.length||time>q.at(-1).time)q.push({swing:0,punch:0,fall:0,hitX:0,hitZ:0,...frame,time,id});
    }
    if(q.length>32)q.splice(0,q.length-32);
    track.seq=seq;
@@ -75,8 +76,13 @@ window.TidePresence = (() => {
   if(!b||time<=a[key])return a;
   const span=b[key]-a[key], late=time-b[key];
   const f=Math.min(1,(time-a[key])/span);
-  const result={id:a.id,grounded:f<.5?a.grounded:b.grounded};
+  const result={id:a.id,swing:f<.5?a.swing:b.swing,grounded:f<.5?a.grounded:b.grounded};
   for(const field of fields){
+   // Progress wraps to zero at rest. Do not play a strike in reverse.
+   if(field==='punch'&&a.swing!==b.swing){
+    result.punch=f<.5?a.punch:b.punch;
+    continue;
+   }
    let diff=b[field]-a[field];
    if(field==='heading'||field==='stridePhase')diff=Math.atan2(Math.sin(diff),Math.cos(diff));
    result[field]=a[field]+f*diff;
@@ -103,8 +109,9 @@ window.TidePresence = (() => {
    // Skip long pauses and actual respawns.
    if(prev&&now-track.paint<180&&Math.hypot(target.x-prev.x,target.z-prev.z)<.5){
     const amount=1-Math.exp(-(now-track.paint)/(live?12:32));
-    const out={id,grounded:target.grounded};
+    const out={id,swing:target.swing,grounded:target.grounded};
     for(const field of fields){
+     if(field==='punch'&&prev.swing!==target.swing){out.punch=target.punch;continue}
      let diff=target[field]-prev[field];
      if(field==='heading'||field==='stridePhase')diff=Math.atan2(Math.sin(diff),Math.cos(diff));
      out[field]=Math.abs(diff)<.00001?target[field]:prev[field]+amount*diff;
@@ -133,6 +140,7 @@ window.TidePresence = (() => {
  async function tick(s){
   if(s!==session)return;
   if(document.hidden||!cam.roam||state?.code!==s.room)return stop();
+  if(tracks.size)window.TideCombat?.observe(peers());
   const now=performance.now(), frame=pose();
   s.rtc?.send({...frame,t:now});
   if(now-s.samples.at(-1)?.t<1)s.samples.pop();

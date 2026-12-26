@@ -67,7 +67,11 @@ async function test(){
   for(const frames of [
     null,{},[null],[...walk,pose(500)],[pose(50),pose(0)],[pose(0),pose(0)],
     ...[{id},{x:100},{x:null},{grounded:1},{y:'1'},{slide:-1},{t:-1},{t:1001},{pitch:3},
-      {heading:30},{sprint:true},{moveForward:2},{stridePhase:1000},{gait:1.2},{jumpHeight:12}]
+      {heading:30},{sprint:true},{moveForward:2},{stridePhase:1000},{gait:1.2},{jumpHeight:12},
+      {punch:-.01},{punch:1.01},{punch:null},{fall:-.01},{fall:1.01},{fall:true},
+      {hitX:-1.01},{hitX:1.01},{hitZ:-1.01},{hitZ:1.01},{hitZ:'0'},
+      {swing:-1},{swing:.5},{swing:4294967296},{swing:'1'},
+      {punch:.25,x:undefined},{fall:1,unknown:0},{constructor:1}]
       .map(bad=>[{...pose(0),...bad}])
   ])await post(a,frames,{},400);
 
@@ -107,8 +111,12 @@ async function test(){
   assert.equal(db.prepare('SELECT count(*) AS n FROM tidebound_presence').get().n,2);
   assert.deepEqual(saved(),initial);
   await send(a,{type:'start',room});
-  await post(a,walk);
-  assert.equal((await post(b)).peers.length,1);
+  // Original 14-field poses can be mixed with partial and complete animation data.
+  const mixed=[pose(0),{...pose(50),punch:.5},{...pose(100),swing:12},
+    {...pose(150),punch:0,fall:1,hitX:-1,hitZ:1,swing:4294967295},
+    {...pose(200),punch:1,fall:0,hitX:1,hitZ:-1,swing:0}];
+  await post(a,mixed);
+  assert.deepEqual((await post(b)).peers,[{id,frames:mixed,age:0,seq:now}]);
   console.log('Presence passed auth, timing, concurrent throttling, leave, TTL, isolation and stable game revisions.');
 }
 test().finally(()=>db.close()).catch(e=>{console.error(e);process.exitCode=1});

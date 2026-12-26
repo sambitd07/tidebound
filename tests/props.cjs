@@ -13,25 +13,33 @@ const board=Object.assign(new EventTarget(),{
  style:{},clientWidth:1200,clientHeight:800,getAttribute(){return null},
  querySelector(){return null},removeAttribute(){},focus(){}
 });
+// Keep the real controls, movement and collider. Select a known start point
+// on the generated map and drive requestAnimationFrame with a fixed clock.
+const camera=read('tide-camera').replace('const spawn=roamSpawn(peers);',
+ 'const spawn=window.spawn||roamSpawn(peers);');
+const clock='let nextFrameCallback;function requestAnimationFrame(fn){nextFrameCallback=fn;return 1}';
 const scene=new Function('assert','crypto','window','$','matchMedia',engine+
- read('tide-camera')+read('tide-life')+read('tide-scenery')+dice+`
+ clock+camera+read('tide-life')+read('tide-scenery')+dice+`
  const TideCamera=window.TideCamera;
  let state={board:island(),code:'ISLAND',players:[{id:'me',color:'#ea4422'}],sites:{},trails:{},robber:3};
  `+geometry+`
  rebuildScene(state.board);
  const {tiles,vertices,edges}=state.board;
- // A visible pebble too small for the old .078 clearance still blocks.
- let rocks=0,fields=0;
+ // A short isolated rock can be stepped on. Taller rocks remain solid.
+ let rocks=0,steps=0,fields=0;
  for(let i=0;i<landscape.length;i+=stride){
   const x=landscape[i],z=landscape[i+2],y=landscape[i+1],tag=landscape[i+7];
   const h=groundHeight(x,z),solid=collisionHeight(x,z);
   if(h<.08)continue;
   if(tag===0&&y>h+.02&&solid<h+.07&&solid>=y){
-   assert(!cam.canStand(x,z),'small stone is solid');rocks++
+   if(solid>h+.033){
+    assert(!cam.canStand(x,z),'high rock is solid');rocks++
+   }else if(cam.canStand(x,z))steps++
   }
   if(tag===-10&&y>.155&&cam.canStand(x,z))fields++;
  }
- assert(rocks>100,'small geological props present');
+ assert(rocks>100,'solid geological props present');
+ assert(steps>10,'small steps are walkable');
  assert(fields>100,'soft crops are walkable');
  const t=tiles[state.robber];
  assert(!cam.canStand(t.x+.3,t.y),'robber');
@@ -53,11 +61,54 @@ const scene=new Function('assert','crypto','window','$','matchMedia',engine+
  for(let i=0;i<growth.length;i+=stride){
   if(growth[i+7]!==0)continue;
   const x=growth[i],z=growth[i+2],y=growth[i+1];
-  if(y>groundHeight(x,z)+.018){
-   assert(!cam.canStand(x,z),'rigid mushroom');tiny++
+  if(y>groundHeight(x,z)+.034){
+   assert(!cam.canStand(x,z),'tall mushroom');tiny++
   }
  }
  assert(tiny>0);
+ // Search the generated island for a through route beneath a crown.
+ const point=(x,z,h,d)=>[x+d*Math.sin(h),z-d*Math.cos(h)];
+ let path;
+ for(const [i,volume] of canopies){
+  const x=(i%atlasSize+.5)*12/atlasSize-6,z=(Math.floor(i/atlasSize)+.5)*12/atlasSize-6;
+  const gap=volume.low-walkSurface(x,z);
+  if(gap<.062||gap>.093||cam.canStand(x,z)||!cam.canStand(x,z,1))continue;
+  for(let k=0;k<12;k++){
+   const h=k*Math.PI/6;
+   let ok=true;
+   for(let step=-32;step<=30;step++){
+    const q=point(x,z,h,step*.01);
+    if(!cam.canStand(...q,step>=-12&&step<=18?1:0)||collisionHeight(...q)>walkSurface(...q)+.009){ok=false;break}
+   }
+   if(ok){path={x,z,heading:h};break}
+  }
+  if(path)break
+ }
+ assert(path,'reachable opening under raised geometry');
+ function travel(sliding){
+  const {x,z,heading}=path;
+  const [sx,sz]=point(x,z,heading,-.32);
+  window.spawn={x:sx,z:sz,heading};
+  cam.enterRoam('touch');
+  const key=code=>window.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{code}));
+  key('KeyW');key('ShiftLeft');
+  let wasUnder=false;
+  for(let i=0;i<50;i++){
+   if(sliding&&i===8)key('KeyC');
+   if(nextFrameCallback){
+    const cb=nextFrameCallback;nextFrameCallback=null;
+    cb(1000+i*1000/60);
+   }
+   const [ax,,az]=cam.roam.base;
+   if(Math.hypot(ax-x,az-z)<.016&&cam.roam.slide>.95)wasUnder=true;
+  }
+  const [ax,,az]=cam.roam.base;
+  cam.exitRoam();
+  return {progress:(ax-x)*Math.sin(heading)-(az-z)*Math.cos(heading),wasUnder}
+ }
+ const walking=travel(false),sliding=travel(true);
+ assert(walking.progress<0,'upright player collides with the crown');
+ assert(sliding.wasUnder&&sliding.progress>.13,'slide passes through the opening');
  const {model,pose}=window.TideDice;
  const models=[model(1,0),model(6,1)];
  rollMesh=new Float32Array(models[0].length+models[1].length);
@@ -75,6 +126,6 @@ const scene=new Function('assert','crypto','window','$','matchMedia',engine+
  }
  rollBodies=[];rollMesh=null;
  assert.equal(movingObstacles().length,0);
- console.log('Passed small props, mushrooms, wheat, buildings, robber, roads and moving dice.',{rocks,fields,tiny});
+ console.log('Passed step and slide clearance, trees, mushrooms, wheat, buildings, robber, roads and moving dice.',{rocks,steps,fields,tiny});
 `);
-scene(assert,crypto,window,()=>board,()=>({matches:false}));
+scene(assert,crypto,window,id=>id==='board'?board:{clientWidth:0},()=>({matches:false}));

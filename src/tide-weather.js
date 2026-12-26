@@ -67,24 +67,22 @@ const tideWeatherLabel = TideWeather.label;
 
 const tideWeatherWGSL = /* wgsl */ `
 fn weatherColor(color:vec3f,uv:vec2f,time:f32)->vec3f {
+  if (cam.walk.w > .5) {return color;}
   let cloud = cam.weather.y;
   let wind = cam.weather.z;
   let mist = smoothstep(.62,.88,cloud)*(1.-smoothstep(.15,.38,wind));
   if (mist < .002) {return color;}
   let daylight = cam.sun.w;
   let haze = mix(vec3f(.041,.076,.099),vec3f(.57,.65,.63),daylight);
-  var far = .28 + .63*(1.-uv.y);
-  if (cam.walk.w > .5) {
-    let elevation = cam.forward.y + cam.up.y*(1.-2.*uv.y)*cam.up.w;
-    far = .2 + .8*(1.-smoothstep(.0,.5,abs(elevation)));
-  }
+  let far = .28 + .63*(1.-uv.y);
   return mix(color,haze,far*.42*mist);
 }
 `;
 
 
-// Keep Canvas mist aligned with the horizon in both camera modes.
+// Weather mist is a strategy-map effect. Keep the same clear view on foot.
 function tideWeatherFlat(ctx,w,h,time,cam) {
+  if (cam.roam) return;
   const [,cloud,wind] = cam.weather || tideWeather(time);
   const ramp = (a,b,x) => {
     const t = Math.min(1,Math.max(0,(x-a)/(b-a)));
@@ -98,10 +96,9 @@ function tideWeatherFlat(ctx,w,h,time,cam) {
   ctx.setTransform(1,0,0,1,0,0);
   ctx.globalCompositeOperation = 'source-over';
   const haze = ctx.createLinearGradient(0,0,0,h);
-  const r = cam.roam;
   for (let i=0;i<=12;i++) {
     const u = i/12;
-    const far = r ? .2+.8*(1-ramp(0,.5,Math.abs(r.forward[1]+r.up[1]*(1-2*u)*r.tanHalfFov))) : .28+.63*(1-u);
+    const far = .28+.63*(1-u);
     haze.addColorStop(u,'rgba('+fog.join(',')+','+(far*.42*mist)+')');
   }
   ctx.fillStyle=haze;

@@ -40,7 +40,8 @@ function game(){
  const at=(s.robber+1)%19,[v,w]=s.board.tiles[at].ids;
  s.sites[v]={owner:'b',level:1};s.sites[w]={owner:'c',level:1};
  assert.throws(()=>action(s,'a',{type:'move',at}));
- action(s,'a',{type:'move',at,target:'c'});assert.equal(s.phase,'build');assert.equal(c.hand[2],3);assert.equal(a.hand[2],1);
+ assert.throws(()=>action(s,'a',{type:'move',at,target:'c'}),/face-down/);
+ action(s,'a',{type:'move',at,target:'c',pick:3});assert.equal(s.phase,'build');assert.equal(c.hand[2],3);assert.equal(a.hand[2],1);
 }
 {
  const s=game(),[a,b]=s.players,ports=s.board.ports;

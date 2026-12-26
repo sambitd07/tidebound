@@ -8,7 +8,7 @@ window.TideCamera = (() => {
     const listen = (target,type,fn,opts) =>
       target?.addEventListener?.(type,fn,{signal:controller.signal,...opts});
     const cam = {
-      reset,resize,project,dispose,roam:null,enterRoam,exitRoam,jump,roamSpawn,avoidSpawnOverlap,canStand,worldChanged,
+      reset,resize,project,dispose,roam:null,enterRoam,exitRoam,jump,roamSpawn,avoidSpawnOverlap,canStand,worldChanged,combatChanged,
       get moving() {return !!frame;}
     };
     active.set(board,cam);
@@ -30,7 +30,9 @@ window.TideCamera = (() => {
     const body = {x:0,z:0,ground:0,height:0,vertical:0,phase:0};
     // Match the rendered 12-unit height atlas. Cache the solid columns lazily:
     // most moves revisit the same texels, even at sprint speed.
-    const clearanceRadius=.034;
+    const clearanceRadius=.034, stepHeight=.032;
+    const stature=slide=>eyeHeight+.013-.0365*slide;
+    const roofs=new Map(), candidate={ceiling:Infinity};
     const footRing = Array.from({length:8},(_,i)=>[
       clearanceRadius*Math.cos(i*Math.PI/4),clearanceRadius*Math.sin(i*Math.PI/4)
     ]);
@@ -51,12 +53,16 @@ window.TideCamera = (() => {
         top=terrainHeight(x,z);
         if (top<groundHeight(x,z)+.078 || top<surface(x,z)+.065) top=-Infinity;
       }
+      const roof=typeof overheadAt==='function' ? overheadAt(x,z) : null;
+      if (roof) roofs.set(index,roof);
       solids[index]=top;
       return top;
     }
-    function support(x,z,clearance) {
+    function support(x,z,clearance,slide=0,feet=-Infinity,probe=null) {
       const floor=surface(x,z);
       if (floor<=-.18) return -Infinity;
+      const limit=clearance??floor+stepHeight;
+      let ceiling=Infinity;
       for (let i=0;i<footRing.length;i++) {
         const deck=surface(x+footRing[i][0],z+footRing[i][1]);
         if (deck<=-.18 || Math.abs(deck-floor)>=.11) return -Infinity;
@@ -76,15 +82,24 @@ window.TideCamera = (() => {
           const dx=Math.max(0,Math.abs((i+.5)*size-6-x)-size*.5);
           if (dx*dx+dz*dz>r*r) continue;
           const obstacle=column(i,j);
-          if (obstacle>clearance) return -Infinity;
+          if (obstacle>limit) return -Infinity;
+          const roof=roofs.get(j*resolution+i);
+          if (roof) {
+            if (roof.top<=limit) top=Math.max(top,roof.top);
+            else ceiling=Math.min(ceiling,roof.low);
+          }
           if (obstacle>top) top=obstacle;
         }
       }
+      if (Math.max(top,feet)+stature(slide)>ceiling+1e-7) return -Infinity;
+      if (probe) probe.ceiling=ceiling;
       return top;
     }
     function spaceForPlayer(x,z,people,allowExit=false) {
       for (let i=0;i<people.length;i++) {
-        const p=people[i], dist2=(p[0]-x)**2+(p[2]-z)**2;
+        const p=people[i];
+        if (p.fall>.62) continue;
+        const dist2=(p[0]-x)**2+(p[2]-z)**2;
         if (dist2>=(p[3]+.04)**2) continue;
         // A route can change while standing still. Allow a step out of an
         // overlap, without allowing movement through the other player.
@@ -95,27 +110,34 @@ window.TideCamera = (() => {
     function landingSurface(x,z,people,objects,priorFeet) {
       // Only the grounded foot may step onto a shallow lip. An airborne
       // player can land on objects crossed during this physics substep.
-      const limit=body.grounded ? body.feet+.007 : Math.max(body.feet,priorFeet);
-      let floor=support(x,z,limit);
+      const limit=body.grounded ? body.feet+stepHeight : Math.max(body.feet,priorFeet);
+      let floor=support(x,z,limit,body.slide,body.feet,candidate);
       if (floor===-Infinity) return floor;
       let riding=false;
       for (let i=0;i<people.length+objects.length;i++) {
         const person=i<people.length;
         const p=person ? people[i] : objects[i-people.length];
+        if (person && p.fall>.62) continue;
         const px=person?p[0]:p.x, pz=person?p[2]:p.z;
         const r=(person?p[3]:p.r)+.04;
         const d=(px-x)**2+(pz-z)**2;
         if (d>=r*r) continue;
         const low=person?p[1]:p.low, top=person?low+.10:p.top;
-        if (low>=body.feet+eyeHeight-.0365*body.slide+.013) continue;
+        if (low>=Math.max(floor,body.feet)+stature(body.slide)) {
+          candidate.ceiling=Math.min(candidate.ceiling,low);
+          continue;
+        }
         if (limit>=top) {
           if (top>floor) {floor=top;riding=true;}
         } else if (d<=(px-body.x)**2+(pz-body.z)**2) return -Infinity;
       }
+      if (Math.max(floor,body.feet)+stature(body.slide)>candidate.ceiling+1e-7) return -Infinity;
+      body.ceiling=candidate.ceiling;
       body.riding=riding;
       return floor;
     }
     function worldChanged(size=512) {
+      roofs.clear();
       if (size!==resolution) {
         resolution=size;
         cellSize=12/size;
@@ -123,7 +145,7 @@ window.TideCamera = (() => {
       } else solids?.fill(NaN);
       if (!cam.roam) return;
       const people=nearbyPeople();
-      const floor=support(body.x,body.z,body.feet+.007);
+      const floor=support(body.x,body.z,body.feet+stepHeight,body.slide,body.feet,body);
       if (floor!==-Infinity && spaceForPlayer(body.x,body.z,people)) {
         body.ground=floor;
         if (body.grounded || body.feet<floor) body.height=body.feet=floor;
@@ -138,7 +160,7 @@ window.TideCamera = (() => {
           const angle=heading+2*Math.PI*n/count;
           const x=body.x-Math.sin(angle)*distance,z=body.z+Math.cos(angle)*distance;
           if (!canStand(x,z) || !spaceForPlayer(x,z,people)) continue;
-          const y=surface(x,z);
+          const y=support(x,z,undefined,0,-Infinity,body);
           Object.assign(body,{x,z,feet:y,ground:y,height:y,lift:0,grounded:true,landing:0});
           stopWalking();
           return;
@@ -146,7 +168,7 @@ window.TideCamera = (() => {
       }
       exitRoam();
     }
-    function canStand(x,z) {return support(x,z,-Infinity)>-Infinity;}
+    function canStand(x,z,slide=0) {return support(x,z,undefined,slide)>-Infinity;}
     const peerClear=(x,z,peers)=>!peers.some(p=>Math.hypot(p.x-x,p.z-z)<.14);
     let awaitingPeers=false;
     function roamSpawn(peers=window.TidePresence?.peers?.() ?? []) {
@@ -203,7 +225,7 @@ window.TideCamera = (() => {
       if (peerClear(body.x,body.z,peers)) return;
       const spot=roamSpawn(peers);
       if (!spot) return;
-      const floor=surface(spot.x,spot.z);
+      const floor=support(spot.x,spot.z,undefined,0,-Infinity,body);
       Object.assign(body,{x:spot.x,z:spot.z,ground:floor,height:floor,feet:floor});
       pose();
       requestDraw();
@@ -212,30 +234,78 @@ window.TideCamera = (() => {
       return typeof tidePlayerShadows==='function' ? tidePlayerShadows() : [];
     }
     function stopWalking() {
-      Object.assign(body,{vx:0,vz:0,gait:0,sprint:0,vertical:0,moveForward:0,moveRight:0,slide:0,slideProgress:0,slideAge:0,sliding:false,riding:false});
+      Object.assign(body,{vx:0,vz:0,gait:0,sprint:0,vertical:0,moveForward:0,moveRight:0,slideAge:0,sliding:false,riding:false});
+      body.tucked=!!cam.roam && body.feet+stature(0)>body.ceiling;
+      body.slide=body.slideProgress=body.tucked?1:0;
       if (cam.roam) pose();
     }
+    let fight={};
+    function combatChanged() {
+      if (cam.roam) requestDraw();
+    }
+    function punch() {
+      if (!cam.roam || fight.fall>0 || textEntry(doc?.activeElement) || doc?.querySelector('dialog[open]')) return;
+      window.TideCombat?.punch?.();
+      combatChanged();
+    }
+    let solverActive=false;
+    function resetSolver() {
+      if (!solverActive) return;
+      solverActive=false;
+      window.TidePlayers?.localRagdoll?.(null,performance.now()/1000);
+    }
     function pose() {
-      const s = Math.sin(heading), c = Math.cos(heading);
-      const v = Math.sin(elevation), h = Math.cos(elevation);
       const {x,z,ground,height,phase,gait,sprint,moveForward,moveRight}=body;
-      const motion = reduceMotion?.matches ? 0 : .5*gait*(1-body.slide);
-      const cameraHeight=eyeHeight-.0365*body.slide;
+      const {punch=0,fall=0,hitX=0,hitZ=0}=fight;
+      const s=Math.sin(heading), c=Math.cos(heading);
+      const normalHeight=eyeHeight-.0365*body.slide;
+      const motion=reduceMotion?.matches || fall>0 ? 0 : .5*gait*(1-body.slide);
       // Right heel lands at pi/2, left at 3pi/2. The head dips as each foot
       // plants and shifts sideways toward that leg during the stance.
-      const sway = -Math.cos(phase)*motion*(.0035+.0007*sprint);
-      const bob = (Math.cos(2*phase)-.16*Math.cos(4*phase))*motion*(.0029+.0011*sprint);
-      const fov = Math.PI/5 + (reduceMotion?.matches ? 0 : sprint*.026);
-      cam.roam = {
+      const sway=-Math.cos(phase)*motion*(.0035+.0007*sprint);
+      const bob=(Math.cos(2*phase)-.16*Math.cos(4*phase))*motion*(.0029+.0011*sprint);
+      const fov=Math.PI/5+(reduceMotion?.matches?0:sprint*.026);
+      const p={
         base:[x,body.feet,z],grounded:body.grounded,jumpHeight:Math.max(0,body.feet-ground),
-        verticalSpeed:body.lift,landing:body.landing,eye:[x+c*sway,height+cameraHeight+bob,z+s*sway],
-        right:[c,0,s],up:[-s*v,h,c*v],forward:[s*h,v,-c*h],
+        verticalSpeed:body.lift,landing:body.landing,eye:[x+c*sway,height+normalHeight+bob,z+s*sway],
+        punch,fall,hitX,hitZ,lookPitch:elevation,roll:0,ragdoll:null,
         tanHalfFov:Math.tan(fov),aspect:W/H,heading,pitch:elevation,
-        slide:body.slide,sliding:body.sliding,eyeHeight:cameraHeight,
+        slide:body.slide,sliding:body.sliding,eyeHeight:normalHeight,
         gait,sprint,stridePhase:phase,moveForward,moveRight
       };
+      if (fall>0 && window.TidePlayers?.localRagdoll) {
+        solverActive=true;
+        p.ragdoll=window.TidePlayers.localRagdoll(p,performance.now()/1000);
+      } else resetSolver();
+      if (p.ragdoll && !reduceMotion?.matches) {
+        // The camera and visible limbs use the same solved joints. Combine
+        // spine and neck directions to soften skull motion without a timer.
+        const {head,chest,pelvis}=p.ragdoll;
+        p.eye=head.slice();
+        p.eyeHeight=head[1]-body.feet;
+        const dx=head[0]-chest[0]+.55*(chest[0]-pelvis[0]);
+        const dy=head[1]-chest[1]+.55*(chest[1]-pelvis[1]);
+        const dz=head[2]-chest[2]+.55*(chest[2]-pelvis[2]);
+        const side=c*dx+s*dz, back=c*dz-s*dx;
+        // Keep a stable horizon even when a collision inverts the spine.
+        const up=Math.max(.002,dy);
+        p.pitch=clamp(elevation+.78*Math.atan2(back,Math.hypot(side,up)),-1.42,1.42);
+        p.roll=clamp(.75*Math.atan2(side,up),-1.08,1.08);
+      } else if (fall>0) {
+        const reaction=reduceMotion?.matches?0:fall;
+        p.pitch=elevation+(.18-elevation)*reaction;
+        p.roll=.42*reaction*clamp(hitX*c+hitZ*s,-1,1);
+        p.eyeHeight=normalHeight+(.023-normalHeight)*fall;
+        p.eye[1]=height+p.eyeHeight;
+      }
+      const v=Math.sin(p.pitch), h=Math.cos(p.pitch), a=Math.cos(p.roll), b=Math.sin(p.roll);
+      p.right=[c*a+s*v*b,-h*b,s*a-c*v*b];
+      p.up=[-s*v*a+c*b,h*a,c*v*a+s*b];
+      p.forward=[s*h,v,-c*h];
+      cam.roam=p;
     }
     function look(dx,dy) {
+      if (fight.fall>0) return;
       heading = (heading+dx)%(2*Math.PI);
       elevation = clamp(elevation+dy,-1.42,1.42);
       // Accumulate high-rate mouse input. Build one pose at display cadence.
@@ -262,7 +332,7 @@ window.TideCamera = (() => {
       game?.dispatchEvent(new Event('roamlockerror'));
     }
     function jump() {
-      if (!cam.roam || !body.grounded) return;
+      if (!cam.roam || !body.grounded || fight.fall>0 || body.feet+stature(0)+.003>body.ceiling) return;
       awaitingPeers=false;
       body.grounded=false;
       body.sliding=false;
@@ -273,6 +343,7 @@ window.TideCamera = (() => {
     }
     function enterRoam(input) {
       if (cam.roam) return;
+      fight={};
       touchEntry=input==='touch';
       const peers=window.TidePresence?.peers?.() ?? [];
       const spawn=roamSpawn(peers);
@@ -280,7 +351,7 @@ window.TideCamera = (() => {
       if (!spawn) return;
       heading = spawn.heading;
       elevation = -.115;
-      const floor = surface(spawn.x,spawn.z);
+      const floor = support(spawn.x,spawn.z,undefined,0,-Infinity,body);
       Object.assign(body,{x:spawn.x,z:spawn.z,ground:floor,height:floor,phase:0,
         feet:floor,lift:0,grounded:true,landing:0});
       clearInput();
@@ -299,6 +370,7 @@ window.TideCamera = (() => {
     function exitRoam() {
       if (!cam.roam) return;
       awaitingPeers=false;
+      resetSolver();
       lockSerial++;
       cam.roam = null;
       locked = false;
@@ -328,9 +400,10 @@ window.TideCamera = (() => {
           !held.has('KeyC')) body.sliding=false;
       }
       const advance=body.sliding ? dt/.16 : -dt/(body.grounded?.21:.15);
-      body.slideProgress=clamp(body.slideProgress+advance,0,1);
-      const t=body.slideProgress;
-      body.slide=t*t*(3-2*t);
+      const t=clamp(body.slideProgress+advance,0,1), blend=t*t*(3-2*t);
+      // Stay tucked after releasing C until the head and shoulders fit.
+      body.tucked=advance<0 && body.feet+stature(blend)>body.ceiling;
+      if (!body.tucked) {body.slideProgress=t;body.slide=blend;}
     }
     function steerSlide(dt,goalX,goalZ) {
       // Steer gently without cancelling the incoming momentum.
@@ -345,7 +418,7 @@ window.TideCamera = (() => {
       if (e.code) return e.code;
       if (e.key===' ') return 'Space';
       if (e.key==='Shift') return 'ShiftLeft';
-      return /^[wasdc]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
+      return /^[wasdcf]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
     }
     const textEntry=element=>element?.closest?.('input,select,textarea,[contenteditable],[role="textbox"],#roomChat');
     function roamKey(e) {
@@ -354,7 +427,11 @@ window.TideCamera = (() => {
           doc?.querySelector('dialog[open]')) return;
       const code = keyCode(e);
       if (code==='Escape') exitRoam();
-      else if (code==='KeyC') {
+      else if (fight.fall>0) {
+        if (!activeKeys.test(code) && !['KeyC','KeyF','Space'].includes(code)) return;
+      } else if (code==='KeyF') {
+        if (!e.repeat) punch();
+      } else if (code==='KeyC') {
         if (!held.has(code) && !e.repeat) startSlide();
         held.add(code);
       } else if (code==='Space' && !e.target?.closest?.('button,summary')) {
@@ -368,6 +445,10 @@ window.TideCamera = (() => {
       e.stopPropagation();
     }
     function walkTick(now) {
+      const wasDown=fight.fall>0;
+      fight=window.TideCombat?.local?.()??{};
+      if (!wasDown && fight.fall>0) clearInput();
+      if (fight.active) requestDraw();
       const dt = previousTick===null ? 1/60 : clamp((now-previousTick)*.001,0,.075);
       previousTick = now;
       const axis = (a,b)=>Number(held.has(a))-Number(held.has(b));
@@ -380,7 +461,7 @@ window.TideCamera = (() => {
       }
       if (forward || side) awaitingPeers=false;
       advanceSlide(dt);
-      if (!forward && !side && !body.slide && !body.sliding && !body.riding && !body.vx && !body.vz && !body.gait && !body.sprint &&
+      if (!forward && !side && (!body.slide || body.tucked) && !body.sliding && !body.riding && !body.vx && !body.vz && !body.gait && !body.sprint &&
           body.grounded && !body.landing && Math.abs(body.height-body.ground)<=.00004 &&
           Math.abs(body.vertical)<=.001) {
         if (!yaw && !pitch) previousTick=null;
@@ -388,7 +469,7 @@ window.TideCamera = (() => {
         return;
       }
       const sprint = held.has('ShiftLeft') || held.has('ShiftRight');
-      const speed = (sprint ? runSpeed : walkSpeed)/Math.max(1,Math.hypot(forward,side));
+      const speed = (body.tucked ? (sprint ? .34 : walkSpeed*.8) : sprint ? runSpeed : walkSpeed)/Math.max(1,Math.hypot(forward,side));
       const s=Math.sin(heading), c=Math.cos(heading);
       const people = nearbyPeople();
       const objects=typeof movingObstacles==='function' ? movingObstacles() : [];
@@ -424,6 +505,11 @@ window.TideCamera = (() => {
         if (!body.grounded) {
           body.feet+=h*(body.lift-1.8*h);
           body.lift-=3.6*h;
+          // Stop ascent at the underside rather than snapping onto its roof.
+          if (body.feet+stature(body.slide)>body.ceiling) {
+            body.feet=body.ceiling-stature(body.slide);
+            body.lift=Math.min(0,body.lift);
+          }
         }
         // The accepted footprint already includes the ground height.
         // Reuse it for landing instead of traversing all nine samples twice.
@@ -445,7 +531,7 @@ window.TideCamera = (() => {
           const floor=landingSurface(body.x,body.z,people,objects,priorFeet);
           if (floor!==-Infinity) body.ground=floor;
         }
-        if (body.grounded && body.feet>body.ground+.025) body.grounded=false;
+        if (body.grounded && body.feet>body.ground+stepHeight) body.grounded=false;
         if (body.grounded || (body.lift<=0 && body.feet<=body.ground+1e-7)) {
           if (!body.grounded) {
             body.landing=clamp(-body.lift/1.17,0,1);
@@ -475,11 +561,13 @@ window.TideCamera = (() => {
         // Critically damp the eye on uneven ground and compress briefly on impact.
         const lag=body.height-body.ground, omega=36, decay=Math.exp(-omega*dt);
         const impulse=body.vertical+omega*lag;
-        body.height=body.ground+clamp((lag+impulse*dt)*decay,-.0085,.0085);
+        // Smooth the camera independently from the soles on small steps.
+        body.height=Math.min(body.ceiling-stature(body.slide),
+          body.ground+clamp((lag+impulse*dt)*decay,-stepHeight,stepHeight));
         body.vertical=(body.vertical-omega*impulse*dt)*decay;
       }
       pose();
-      if (forward || side || body.sliding || body.slide || body.riding || body.gait || body.sprint || body.vx || body.vz ||
+      if (forward || side || body.sliding || (body.slide && !body.tucked) || body.riding || body.gait || body.sprint || body.vx || body.vz ||
           !body.grounded || body.landing || Math.abs(body.height-body.ground)>.00004 ||
           Math.abs(body.vertical)>.001) requestDraw();
       else if (!yaw && !pitch) previousTick=null;
@@ -507,6 +595,12 @@ window.TideCamera = (() => {
         else locked = true;
       } else if (locked) exitRoam();
     });
+    listen(doc,'mousedown',e=>{
+      if (locked && cam.roam && e.button===0 && doc.pointerLockElement===board) {
+        punch();
+        e.preventDefault();
+      }
+    },{capture:true});
     listen(doc,'mousemove',e=>{
       if (locked && cam.roam) look(e.movementX*.0023,-e.movementY*.0023);
     });
@@ -637,7 +731,7 @@ window.TideCamera = (() => {
       if (excluded(e) || e.button>2) return;
       if (!touches.size) dragged = false;
       if (cam.roam) {
-        if (!touchEntry || e.pointerType!=='touch' || e.button!==0) return;
+        if (fight.fall>0 || !touchEntry || e.pointerType!=='touch' || e.button!==0) return;
         const {x,y}=point(e);
         const moveStick = e.pointerType==='touch' && x<W/2;
         touches.set(e.pointerId,{x,y,originX:x,originY:y,moveStick});

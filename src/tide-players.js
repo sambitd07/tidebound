@@ -1,6 +1,6 @@
-// Only render other explorers whose live poses belong to this room's roster.
-// TidePresence owns interpolation, expiry and the network clock. Each frame
-// is a pure pose sample, so reconnects never inherit another player's gait.
+// The camera and every visible explorer share the same 19-joint skeleton.
+// TidePresence supplies interpolated poses. Only a hit owns simulation state,
+// keyed by the remote public ID or an isolated local symbol.
 const tidePlayerMesh = (() => {
   const {sin,cos,abs,min,max,hypot,PI}=Math;
   const clamp=(v,lo,hi)=>min(hi,max(lo,v));
@@ -19,7 +19,32 @@ const tidePlayerMesh = (() => {
     output[cursor++]=col[0]*k;output[cursor++]=col[1]*k;output[cursor++]=col[2]*k;
     output[cursor++]=.56;output[cursor++]=0;output[cursor++]=0;output[cursor++]=0;
   }
-  function portrait(p,seat,color,time){
+  const localId=Symbol("local explorer");
+  const falls=new Set();
+  let impact=0,room=null;
+  function release(id){
+    if(falls.delete(id)&&typeof tideRagdollReset==='function')tideRagdollReset(id);
+  }
+  function clear(){
+    for(const id of falls)if(id!==localId)release(id);
+    shadows.length=0;
+  }
+  // Reconstruct a rigid orientation from the solved particle axes. The
+  // joints bend independently, but neither the skull nor the eyes shear.
+  function frameOf(origin,across,up){
+    const normalize=(v,fallback)=>{
+      const length=hypot(...v);
+      return length>1e-6?v.map(a=>a/length):fallback;
+    };
+    const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    const Y=normalize(up,[0,1,0]);
+    const Z=normalize(cross(across,Y),abs(Y[2])<.9?[0,0,1]:[1,0,0]);
+    const X=normalize(cross(Y,Z),[1,0,0]);
+    return (u,h,v)=>origin.map((value,i)=>value+X[i]*u+Y[i]*h+Z[i]*v);
+  }
+  const delta=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const mix=(a,b,t)=>a+(b-a)*t;
+  function poseRig(p,seat,time){
     const {x,y,z}=p;
     const yaw=number(p.heading),cs=cos(yaw),sn=sin(yaw);
     const body=(u,h,v)=>[x+unit*(cs*u+sn*v),y+unit*h,z+unit*(sn*u-cs*v)];
@@ -31,18 +56,27 @@ const tidePlayerMesh = (() => {
     const forward=clamp(number(p.moveForward,1),-1,1);
     const strafe=clamp(number(p.moveRight),-1,1);
     const pitch=clamp(number(p.pitch),-1.42,1.42);
+    const fall=clip(p.fall),punch=clip(p.punch);
+    // Draw the right fist back, accelerate to contact, then return to the
+    // stride. Normalized timings match the local first-person motion.
+    const wind=smooth(punch/.11)*(1-smooth((punch-.11)/.13))*(1-fall);
+    const strike=smooth((punch-.105)/.285)*(1-smooth((punch-.46)/.34))*(1-fall);
+    const aim=clamp(pitch,-.95,.95);
     const beat=time*(2.15+.09*seat)+seat*1.7;
     const bob=1.35*sin(beat)+gait*((3.1+1.6*sprint)*cos(2*steps)-1.2*cos(steps));
     const hipShift=1.8*sin(beat*.61)-gait*4.2*cos(steps-.3);
     const lean=.04*sin(beat*.73)+.10*gait*cos(steps-.66)-.13*gait*strafe;
-    const slope=(gait*forward*(7+11*sprint)+air*3);
+    // Weight shifts onto the front leg before the fist arrives. Keep the
+    // feet planted while the shoulder follows through the contact plane.
+    const slope=gait*forward*(7+11*sprint)+air*3+strike*26-wind*4;
     // Blend down into a heel-led slide, matching the camera's 73-unit drop.
     const spine=(u,h,v)=>{
       const f=(h-77)/63;
-      return [hipShift+u*.75+lean*53*f*f,93+(h-77)*.826+bob-lean*u*f-(65+8*f)*slide,
-        v*.87+slope*f*f+f*2*sin(beat-.7)+(22-28*f)*slide];
+      const twist=(strike*.38-wind*.21)*f;
+      return [hipShift+u*.75*cos(twist)-v*.87*sin(twist)+lean*53*f*f,
+        93+(h-77)*.826+bob-lean*u*f-(65+8*f)*slide,
+        u*.75*sin(twist)+v*.87*cos(twist)+strike*12+slope*f*f+f*2*sin(beat-.7)+(22-28*f)*slide];
     };
-    const torso=(u,h,v)=>body(...spine(u,h,v));
     const neck=spine(0,139,0);
     const roll=-lean*.84+.055*sin(beat*.78-.52)+.12*gait*cos(steps-1.35);
     const tilt=pitch*.63+.038*sin(beat-.65)+.086*gait*sin(steps*2-1.47);
@@ -56,7 +90,98 @@ const tidePlayerMesh = (() => {
       return [neck[0]+across*ch+forward*sh,neck[1]+b*cr+u*sr+neckBounce,
         neck[2]+forward*ch-across*sh];
     };
-    const face=(u,h,v)=>body(...headPoint(u,h,v));
+    // Only adjust soles for small local slopes. The received foot plane
+    // takes precedence on moving platforms and during jumps.
+    const surface=typeof walkSurface==='function'?walkSurface:null;
+    const ground=surface&&p.grounded!==false?surface(x,z):NaN;
+    const rig={pelvis:spine(0,77,0),chest:spine(0,131,0),head:headPoint(0,163,0)};
+    for(const side of [-1,1]){
+      const phase=steps+(side<0?PI:0);
+      const step=sin(phase)*gait,lift=max(0,cos(phase))*gait;
+      const flight=smooth((cos(phase)+.75)/1.75)*sprint*gait;
+      const tuck=air*(.74+.18*side);
+      const reachZ=forward*(step*(27+17*sprint)-flight*16);
+      const footU=side*(13+lift*4+4*slide)+strafe*step*14;
+      const footV=7+reachZ+tuck*(side*17+4)+(86+12*side)*slide;
+      let base=lift*11+flight*19+tuck*23;
+      if(abs(ground-y)<.009){
+        const foot=body(footU,0,footV);
+        const relief=number(surface(foot[0],foot[2]),ground)-ground;
+        base+=clamp(relief/unit,-16,16)*(1-slide);
+      }
+      const ankle=[footU,base+10,footV-3],hip=spine(side*11,82,0);
+      const dy=hip[1]-ankle[1],dz=ankle[2]-hip[2],span=hypot(dy,dz)||1;
+      const bend=.5*Math.sqrt(max(0,88*88-span*span-(hip[0]-ankle[0])**2));
+      const knee=[(hip[0]+ankle[0])/2+side*(3+4*lift+6*slide),
+        (hip[1]+ankle[1])/2+bend*dz/span,
+        (hip[2]+ankle[2])/2+bend*dy/span];
+      // Counter-swing opposite the stride, spread for balance in the air,
+      // then sweep back to brace against the ground during a slide.
+      const shoulder=spine(side*21,131,0);
+      const sway=sin(beat*1.13+side*.6);
+      const arc=.39+.08*sway+.09*gait+max(0,-side*lean)*1.52+.94*air+.28*slide;
+      const swing=-step*forward*(.69+.37*sprint)+.06*sway+.1*air-.36*slide;
+      const reach=(from,L,angle,pitch)=>[
+        from[0]+side*L*sin(angle)*cos(pitch),
+        from[1]-L*cos(angle)*cos(pitch),
+        from[2]+L*sin(pitch)];
+      const jab=side===1?strike:0,draw=side===1?wind:0;
+      const guard=side<0?strike*.55:0;
+      const elbow=reach(shoulder,36+13*jab,mix(arc,.15,jab)+draw*.36,
+        mix(swing-draw*.48-guard*.25,PI*.5+aim-.12,jab));
+      const drag=-gait*forward*sin(phase-.68);
+      const wrist=reach(elbow,35+15*jab,mix(.13+.1*sway+.72*air+.34*slide,-.13,jab),
+        mix(.18+.1*sway+drag*(.61+.23*sprint)+.36*sprint*gait+.35*air-.82*slide+
+          draw*1.69+guard*2.35,PI*.5+aim+.12,jab));
+      const hand=reach(wrist,10,mix(.12+.25*sin(beat-1.25)+.44*air,0,jab),
+        mix(.29+swing*.38-.89*slide+draw*1.61+guard*2.3,PI*.5+aim,jab));
+      if(slide>0){
+        wrist[1]=max(wrist[1],14);
+        hand[1]=max(hand[1],11);
+      }
+      const suffix=side<0?'L':'R';
+      for(const [key,value] of Object.entries({hip,knee,ankle,foot:[footU,base+8,footV],shoulder,elbow,wrist,hand}))
+        rig[key+suffix]=value;
+    }
+
+    return {rig,body,cs,sn,spine,headPoint,beat,gait,steps,tilt,headYaw,pitch,fall};
+  }
+
+  function worldPose(id,p,clock,{rig,body,fall}){
+    const target={};
+    for(const key in rig)target[key]=body(...rig[key]);
+    if(!fall||typeof tideRagdoll!=='function'){
+      release(id);
+      return target;
+    }
+    let impulse;
+    if(!falls.has(id)){
+      const dx=number(p.hitX),dz=number(p.hitZ),speed=.28/(hypot(dx,dz)||1);
+      impulse={id:++impact,velocity:[dx*speed,.16,dz*speed]};
+      falls.add(id);
+    }
+    return tideRagdoll(id,clock,target,impulse,fall);
+  }
+
+  // The first-person camera and body consume world-space joint centres.
+  // No local mesh, peer shadow or nameplate is emitted by this path.
+  function localRagdoll(p,clock){
+    if(!p){release(localId);return null}
+    const [x,y,z]=p.base??[p.x,p.y,p.z];
+    if(![x,y,z,clock].every(Number.isFinite))return null;
+    const pose={...p,x,y,z,pitch:p.lookPitch??p.pitch};
+    const quiet=typeof calm!=='undefined'&&calm.matches;
+    const rig=poseRig(pose,number(p.seat),quiet?1:clock);
+    return worldPose(localId,pose,clock,rig);
+  }
+  window.TidePlayers={localRagdoll};
+
+  function portrait(p,seat,color,time,clock){
+    const {x,y,z}=p;
+    const pose=poseRig(p,seat,time);
+    const {rig,body,cs,sn,spine,headPoint,beat,gait,steps,tilt,headYaw,pitch,fall}=pose;
+    let torso=(u,h,v)=>body(...spine(u,h,v));
+    let face=(u,h,v)=>body(...headPoint(u,h,v));
     const triangle=(a,b,c,tint,k=1)=>{
       const col=rgb(tint);
       vertex(a,col,k);vertex(b,col,k);vertex(c,col,k);
@@ -98,54 +223,31 @@ const tidePlayerMesh = (() => {
         prev=next;
       }
     }
-    // Only adjust soles for small local slopes. The received foot plane
-    // takes precedence on moving platforms and during jumps.
-    const surface=typeof walkSurface==='function'?walkSurface:null;
-    const ground=surface&&p.grounded!==false?surface(x,z):NaN;
-    for(const side of [-1,1]){
-      const phase=steps+(side<0?PI:0);
-      const step=sin(phase)*gait,lift=max(0,cos(phase))*gait;
-      const flight=smooth((cos(phase)+.75)/1.75)*sprint*gait;
-      const tuck=air*(.74+.18*side);
-      const reachZ=forward*(step*(27+17*sprint)-flight*16);
-      const footU=side*(13+lift*4+4*slide)+strafe*step*14;
-      const footV=7+reachZ+tuck*(side*17+4)+(86+12*side)*slide;
-      let base=lift*11+flight*19+tuck*23;
-      if(abs(ground-y)<.009){
-        const foot=body(footU,0,footV);
-        const relief=number(surface(foot[0],foot[2]),ground)-ground;
-        base+=clamp(relief/unit,-16,16)*(1-slide);
+    let throat=headPoint(0,157,0);
+    if(fall>0&&typeof tideRagdoll==='function'){
+      const solved=worldPose(p.id,p,clock,pose);
+      // Physics runs in island coordinates. Convert back into the original
+      // rig's frame so normal and simulated poses share the same mesh.
+      for(const key in rig){
+        const joint=solved[key],a=(joint[0]-x)/unit,b=(joint[2]-z)/unit;
+        rig[key]=[cs*a+sn*b,(joint[1]-y)/unit,sn*a-cs*b];
       }
-      const ankle=[footU,base+10,footV-3],hip=spine(side*11,82,0);
-      const dy=hip[1]-ankle[1],dz=ankle[2]-hip[2],span=hypot(dy,dz)||1;
-      const bend=.5*Math.sqrt(max(0,88*88-span*span-(hip[0]-ankle[0])**2));
-      const knee=[(hip[0]+ankle[0])/2+side*(3+4*lift+6*slide),
-        (hip[1]+ankle[1])/2+bend*dz/span,
-        (hip[2]+ankle[2])/2+bend*dy/span];
+      const across=delta(rig.shoulderR,rig.shoulderL);
+      const up=delta(rig.chest,rig.pelvis);
+      const trunk=frameOf(rig.pelvis,across,up);
+      const backLength=hypot(...up);
+      torso=(u,h,v)=>body(...trunk(u*.75,(h-77)*backLength/54,v*.87));
+      const skull=frameOf(rig.head,across,delta(rig.head,rig.chest));
+      throat=skull(0,-7,0);
+      face=(u,h,v)=>body(...skull(u,(h-163)*1.085,v));
+    }else release(p.id);
+    for(const side of ['L','R']){
+      const hip=rig['hip'+side],knee=rig['knee'+side],ankle=rig['ankle'+side],foot=rig['foot'+side];
+      const shoulder=rig['shoulder'+side],elbow=rig['elbow'+side],wrist=rig['wrist'+side],hand=rig['hand'+side];
       limb(hip,knee,8.1,6.5,color);
       round(body,...knee,7.3,7.3,7.3,color,7,4);
       limb(knee,ankle,6.6,5.4,color);
-      round(body,footU,base+8,footV,9.6,8,16,color,8,5);
-
-      // Counter-swing opposite the stride, spread for balance in the air,
-      // then sweep back to brace against the ground during a slide.
-      const shoulder=spine(side*21,131,0);
-      const sway=sin(beat*1.13+side*.6);
-      const arc=.39+.08*sway+.09*gait+max(0,-side*lean)*1.52+.94*air+.28*slide;
-      const swing=-step*forward*(.69+.37*sprint)+.06*sway+.1*air-.36*slide;
-      const reach=(from,L,angle,pitch)=>[
-        from[0]+side*L*sin(angle)*cos(pitch),
-        from[1]-L*cos(angle)*cos(pitch),
-        from[2]+L*sin(pitch)];
-      const elbow=reach(shoulder,36,arc,swing);
-      const drag=-gait*forward*sin(phase-.68);
-      const wrist=reach(elbow,35,.13+.1*sway+.72*air+.34*slide,
-        .18+.1*sway+drag*(.61+.23*sprint)+.36*sprint*gait+.35*air-.82*slide);
-      const hand=reach(wrist,10,.12+.25*sin(beat-1.25)+.44*air,.29+swing*.38-.89*slide);
-      if(slide>0){
-        wrist[1]=max(wrist[1],14);
-        hand[1]=max(hand[1],11);
-      }
+      round(body,...foot,9.6,8,16,color,8,5);
       round(body,...shoulder,8.6,8.8,8.5,color,6,3);
       limb(shoulder,elbow,8.4,6.3,color);
       round(body,...elbow,6.8,6.7,6.8,color,6,3);
@@ -168,7 +270,7 @@ const tidePlayerMesh = (() => {
       previous=next;
     }
     // Link the neck to the animated head, including the delayed bounce.
-    limb(spine(0,136,0),headPoint(0,157,0),8.5,7.9,color);
+    limb(rig.chest,throat,8.5,7.9,color);
     round(face,0,163,0,21,19.8,19.6,color,12,7);
     // Gaze leads the head. The two pupils settle at slightly different
     // speeds, and the sclera squashes to a sliver during a blink.
@@ -189,10 +291,11 @@ const tidePlayerMesh = (() => {
   }
 
   function mesh(time,s,cam) {
+    if(room!==s?.code){clear();room=s?.code}
     shadows.length=0;
-    if(!cam.roam || !s?.players?.length){window.TidePlayerTags.clear();return null}
+    if(!cam.roam || !s?.players?.length){clear();window.TidePlayerTags.clear();return null}
     const peers=window.TidePresence?.peers()||[];
-    if(!peers.length){window.TidePlayerTags.clear();return null}
+    if(!peers.length){clear();window.TidePlayerTags.clear();return null}
     const quiet=typeof calm!=='undefined'&&calm.matches;
     const heads=[];
     cursor=0;
@@ -200,13 +303,18 @@ const tidePlayerMesh = (() => {
       if(player.id==='me'||shadows.length===3)continue;
       const p=peers.find(peer=>peer?.id===player.id);
       if(!p||![p.x,p.y,p.z].every(Number.isFinite))continue;
-      shadows.push([p.x,p.y,p.z,57*unit]);
-      const head=portrait(p,seat,player.color,quiet?1:time);
+      const shadow=[p.x,p.y,p.z,57*unit];
+      if(p.fall>0)shadow.fall=clip(p.fall);
+      shadows.push(shadow);
+      const head=portrait(p,seat,player.color,quiet?1:time,quiet?performance.now()*.001:time);
       heads.push({player,pose:p,head});
     }
+    for(const id of falls)if(id!==localId&&!heads.some(h=>h.player.id===id))release(id);
     window.TidePlayerTags.update(heads,cam.roam);
     return cursor?output.subarray(0,cursor):null;
   }
+  window.addEventListener?.('pagehide',clear);
+  window.document?.getElementById('game')?.addEventListener('roamchange',clear);
   mesh.shadows=shadows;
   return mesh;
 })();
@@ -280,7 +388,7 @@ window.TidePlayerTags=(()=>{
     visibleCount=0;
     moving=false;
   }
-  const motionFields=['x','y','z','heading','pitch','gait','sprint','slide','jumpHeight','stridePhase'];
+  const motionFields=['x','y','z','heading','pitch','gait','sprint','slide','jumpHeight','stridePhase','punch','fall'];
   function update(heads,view){
     const board=window.document?.getElementById('board');
     if(!board||!heads.length||!view?.forward)return clear();
@@ -336,7 +444,7 @@ window.TidePlayerTags=(()=>{
         label.el.hidden=true;
         continue;
       }
-      if(!label.last||label.el.hidden||motionFields.some(k=>Math.abs(label.last[k]-pose[k])>.00001))moving=true;
+      if(pose.fall>0||pose.punch>0||!label.last||label.el.hidden||motionFields.some(k=>Math.abs(label.last[k]-pose[k])>.00001))moving=true;
       label.last=pose;
       label.el.style.transform='translate('+x+'px,'+y+'px)';
       label.el.hidden=false;

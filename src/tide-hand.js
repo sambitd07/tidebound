@@ -17,7 +17,12 @@
   const types = [...G,'Knight','Road Building','Invention','Monopoly','Point'];
   const cards = new Map();
   const stage = $('game');
-  let room, game, incoming;
+  let room, game, incoming, picked;
+  async function take(rect,commit) {
+    if(picked)return;
+    picked=rect;
+    try{await commit()}finally{picked=null}
+  }
   host.setAttribute('role','group');
   host.setAttribute('aria-label','Your resources and development cards');
   function makeCard(name,i) {
@@ -128,14 +133,15 @@
       pulse(card,change);
     }
   }
-  function reveal(card,change) {
+  function reveal(card,change,origin) {
     finishReveal();
     const overlay = node('div',null,'th-reveal');
     overlay.setAttribute('role','status');
     overlay.setAttribute('aria-label','You drew '+card.name);
     const face = card.deal.cloneNode(true);
     // Artwork uses per-instance SVG IDs. A fresh plate keeps gradients local.
-    face.querySelector('.th-art').innerHTML = tideCardArt(card.name);
+    face.querySelector('.th-art').innerHTML = tideCardArt(card.dev?card.name:G.indexOf(card.name));
+    if(origin)overlay.style.setProperty('--ink-card',inks[G.indexOf(card.name)]);
     face.querySelector('.th-count').remove();
     overlay.append(face);
     const panel = host.getBoundingClientRect();
@@ -154,7 +160,9 @@
     const y = dest.top+dest.height/2-from.top-from.height/2;
     const scale = dest.width/(from.width || 1);
     const flight = item.animation = animate(face,[
-      {opacity:0,transform:'translate3d(12%,26%,-140px) rotateZ(15deg) rotateY(-180deg) scale(.52)'},
+      origin ? {opacity:1,transform:'translate3d('+(origin.left+origin.width/2-from.left-from.width/2)+'px,'+
+        (origin.top+origin.height/2-from.top-from.height/2)+'px,0) rotateY(-180deg) scale('+(origin.width/(from.width||1))+')'} :
+        {opacity:0,transform:'translate3d(12%,26%,-140px) rotateZ(15deg) rotateY(-180deg) scale(.52)'},
       {offset:.12,opacity:1,easing:'ease-in-out',transform:'translate3d(4%,3%,0) rotateZ(6deg) rotateY(-180deg) scale(.93)'},
       {offset:.34,transform:'translate3d(0,-2%,0) rotateZ(-3deg) rotateY(8deg) scale(1.04)'},
       {offset:.48,transform:'translate3d(0,0,0) rotateZ(0deg) rotateY(0deg) scale(1)'},
@@ -211,7 +219,7 @@
       if (value === card.value) return;
       const change = value - (card.value || 0);
       card.value = value;
-      if (room && dev && change>0 && !document.hidden && !stage.classList.contains('roaming')) {
+      if (room && (dev||picked) && change>0 && !document.hidden && !stage.classList.contains('roaming')) {
         if (change===value) stackCards(card,value);
         if (draw) stackCards(draw.card,draw.card.value);
         draw = {card,change};
@@ -226,7 +234,7 @@
       }
     });
     room = game.code;
-    if (draw) reveal(draw.card,draw.change);
+    if (draw) reveal(draw.card,draw.change,picked);
   }
-  return {sync};
+  return {sync,backArt,take};
 })();

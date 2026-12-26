@@ -165,7 +165,8 @@ async function match() {
     if (s.cards.includes('Knight') && s.players[0].army < 3) {
       s = await post(a, 'play', {card: 'Knight'});
       if (s.phase === 'finished') break;
-      s = await post(a, 'move', {at: s.robber === 8 ? 7 : 8});
+      const at=s.robber===8?7:8, target=s.targets[at][0];
+      s = await post(a, 'move', target ? {at,target,pick:0} : {at});
       assert.equal(s.phase, 'roll');
     }
     s = await roll(a, 6);
@@ -245,7 +246,30 @@ async function match() {
   const rejoined=await post(c,'join',{name:'Cal'});
   assert.deepEqual(rejoined.transcript,s.transcript);
   assert.deepEqual(rejoined.dice,[3,4]);
-  console.log('Passed four-player shortages, partial production, seven, discard and reconnect.');
+  // Repeat the seven with one eligible neighbor and race two identical picks.
+  ben.hand[kind]=2;
+  cal.hand[kind]=0;
+  dee.hand[(kind+1)%5]=0;
+  restore();
+  s=await roll(a,7);
+  const at=fixture.board.tiles.indexOf(tile), target=s.players[1].id;
+  assert.deepEqual(s.targets[at],[target]);
+  await post(a,'move',{at,target},400);
+  await post(a,'move',{at,target:s.players[2].id,pick:0},400);
+  await post(a,'move',{at,target,pick:2},400);
+  assert.deepEqual(await poll(a),s);
+  const pick=()=>request('/api',{method:'POST',
+    headers:{Origin:origin,Cookie:a,'Content-Type':'application/json'},
+    body:JSON.stringify({type:'move',room,at,target,pick:1})});
+  const raced=await Promise.all([pick(),pick()]);
+  assert.deepEqual(raced.map(r=>r.status).sort(),[200,400]);
+  assert.equal((await poll(a)).hand[kind],1);
+  assert.equal((await poll(b)).hand[kind],1);
+  const observer=await poll(c);
+  assert.equal(observer.players[1].hand,undefined);
+  assert.equal(observer.pick,undefined);
+  assert.equal(observer.phase,'build');
+  console.log('Passed four-player shortages, partial production, seven, discard, reconnect and duplicate picks.');
   console.log('Passed two-session match through victory, trade, reconnect, revision retry and private views.');
 }
 match().finally(() => sql.close()).catch(e => { console.error(e); process.exitCode = 1; });

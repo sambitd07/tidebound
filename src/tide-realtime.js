@@ -1,25 +1,32 @@
-﻿// Optional direct motion transport. Membership, signaling and all game
+// Optional direct motion transport. Membership, signaling and all game
 // actions stay on the authenticated room connection.
 window.TideRealtime=(()=>{
  const label='tide-pose-v1', magic=0x54420100;
- // 40 bytes including version/flags, monotonic sequence and sender time.
+ // Preserve the 40-byte pose prefix. The extension carries four int16
+ // action components, followed by an unsigned 32-bit swing sequence.
+ const legacyBytes=40, packetBytes=52;
  const liveWindow=950;
  const fields=[
   ['x',-12,12,2000],['y',-8,8,2000],['z',-12,12,2000],
   ['heading',-6.29,6.29,5000],['pitch',-1.58,1.58,10000],
   ['gait',0,1,10000],['sprint',0,1,10000],['slide',0,1,10000],
   ['jumpHeight',0,5,5000],['stridePhase',0,6.29,5000],
-  ['moveForward',-1,1,10000],['moveRight',-1,1,10000]
+  ['moveForward',-1,1,10000],['moveRight',-1,1,10000],
+  ['punch',0,1,10000],['fall',0,1,10000],['hitX',-1,1,10000],['hitZ',-1,1,10000]
  ];
  function timestamp(t){return Number.isFinite(t)&&t>=0&&t<=Number.MAX_SAFE_INTEGER}
  function encode(frame,seq){
   if(!frame||!timestamp(frame.t)||typeof frame.grounded!=='boolean')return;
-  const data=new DataView(new ArrayBuffer(40));
+  const swing=frame.swing===undefined?0:frame.swing;
+  if(!Number.isInteger(swing)||swing<0||swing>0xffffffff)return;
+  const data=new DataView(new ArrayBuffer(packetBytes));
+  data.setUint32(48,swing);
   data.setUint32(0,magic+Number(frame.grounded));
   data.setUint32(4,seq);
   data.setFloat64(8,frame.t);
   for(let i=0;i<fields.length;i++){
-   const [key,min,max,scale]=fields[i],v=frame[key];
+   const [key,min,max,scale]=fields[i];
+   const v=16+i*2>=legacyBytes&&frame[key]===undefined?0:frame[key];
    if(!Number.isFinite(v)||v<min-.000001||v>max+.000001)return;
    data.setInt16(16+i*2,Math.round(v*scale))
   }
@@ -27,16 +34,17 @@ window.TideRealtime=(()=>{
  }
  function equalPose(a,b){
   if(!b||a.getUint32(0)!==b.getUint32(0))return false;
-  for(let i=16;i<40;i+=4)if(a.getUint32(i)!==b.getUint32(i))return false;
+  for(let i=16;i<packetBytes;i+=4)if(a.getUint32(i)!==b.getUint32(i))return false;
   return true
  }
  function decode(packet,peer){
-  if(!(packet instanceof ArrayBuffer)||packet.byteLength!==40)return;
+  if(!(packet instanceof ArrayBuffer)||(packet.byteLength!==legacyBytes&&packet.byteLength!==packetBytes))return;
   const data=new DataView(packet),flags=data.getUint32(0),seq=data.getUint32(4),t=data.getFloat64(8);
   if((flags&~1)!==magic||!timestamp(t)||seq<=peer.sequence||t<=peer.time)return;
-  const frame={grounded:!!(flags&1),t};
+  const frame={grounded:!!(flags&1),t,swing:packet.byteLength===packetBytes?data.getUint32(48):0};
   for(let i=0;i<fields.length;i++){
-   const [key,min,max,scale]=fields[i],value=data.getInt16(16+i*2)/scale;
+   const [key,min,max,scale]=fields[i],offset=16+i*2;
+   const value=offset<packet.byteLength?data.getInt16(offset)/scale:0;
    if(value<min||value>max)return;
    frame[key]=value
   }

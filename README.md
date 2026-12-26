@@ -19,9 +19,11 @@ Press H to collapse or reopen the right sidebar. The Build tab on the left folds
 
 Your hand shows a stack for each resource or development card you hold. Select a resource to trade or a playable development card to use it. Newly drawn cards become playable next turn.
 
+After moving the robber, choose an eligible opponent if prompted, then pick one face-down resource card from their shuffled hand.
+
 ## Explore
 
-Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Escape returns to the board. Players in Explore share movement and display their names to others exploring the same room. Direct WebRTC connections can reveal network addresses to other explorers. The game uses Cloudflare STUN for connection discovery and falls back to the room server if a direct connection fails. No camera or microphone is requested. Leaving Explore removes your character. Disconnected characters expire after a few seconds. Use **Guide** for the board rules.
+Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Slide under low branches and step over small rocks. Left-click with the mouse captured or press F to punch. A hit sends the other explorer tumbling until they get back up. This has no effect on cards or turns. Escape returns to the board. Players in Explore share movement and display their names to others exploring the same room. Direct WebRTC connections can reveal network addresses to other explorers. The game uses Cloudflare STUN for connection discovery and falls back to the room server if a direct connection fails. No camera or microphone is requested. Leaving Explore removes your character. Disconnected characters expire after a few seconds. Use **Guide** for the board rules.
 
 ## Tests
 

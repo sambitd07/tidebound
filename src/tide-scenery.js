@@ -108,8 +108,9 @@ function terrainModels(t, index, board) {
     sway(first,x,z,true);
   }
   function fir(x,z,s) {
-    const first=verts.length;
     prism(x,z,.024*s,.07,.225*s,'#64432b',4,.012*s);
+    // The trunk is rooted. Only the raised crown bends above a walker.
+    const first=verts.length;
     const color = pick(pine);
     for (let j=0;j<4;j++) {
       const b=.093+s*(.075+.066*j), r=(.12-.019*j)*s;
@@ -313,8 +314,8 @@ function terrainModels(t, index, board) {
         const a = .93+phase+i*.865+.155*rand();
         if(i===gap || i===(gap+3)%6){
           const [x,z]=at(a,.509);
-          const first=verts.length;
           prism(x,z,.024,.074,.16,earth,5);
+          const first=verts.length;
           stone(x,z,.146,.172,'#49773b',.173);
           stone(x+.049,z+.036,.102,.151,'#75a446',.19);
           stone(x-.031,z,.107,.14,'#87b34b',.247);

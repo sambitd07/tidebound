@@ -160,14 +160,15 @@
   function steal(at) {
     if (busy || !mine() || state.phase !== 'robber' || at === state.robber) return;
     const targets = state.targets[at];
-    if (targets.length < 2) return act('move',{at,target:targets[0]});
-    prepare('Move the robber','Choose a neighboring player to take one random good from.');
+    if (!targets.length) return act('move',{at});
+    if (targets.length === 1) return drawFrom(at,targets[0]);
+    prepare('Move the robber','Choose whose hand to draw from.');
     confirm.hidden = true;
     const buttons = targets.map(id => {
       const p = state.players.find(player => player.id === id);
-      const b = button(p.name, () => submit('move',{at,target:id}), 'td-target');
+      const b = button(p.name, () => drawFrom(at,id), 'td-target');
       b.style.borderLeftColor = p.color;
-      b.append(node('small',p.count+' held'));
+      b.append(node('small',p.count+(p.count===1?' resource':' resources')));
       quantities.append(b);
       return b;
     });
@@ -176,9 +177,61 @@
       buttons.forEach(b => b.disabled = busy);
     });
   }
+  function drawFrom(at,target) {
+    const victim=state.players.find(p=>p.id===target);
+    if (busy || !victim || !victim.count || !mine() || state.phase!=='robber' || !state.targets[at].includes(target)) return;
+    const total=victim.count, room=state.code, source=state.robber;
+    prepare('Draw from '+victim.name, 'Take one face-down resource card.');
+    confirm.hidden=true;
+    const deck=node('div',null,'td-deck');
+    const buttons=[];
+    deck.setAttribute('role','group');
+    deck.setAttribute('aria-label',victim.name+'\'s shuffled resources');
+    // No resource identities are sent with these backs. Only the server
+    // maps the selected slot to a resource, when it commits the move.
+    const rows=Math.ceil(total/9), cols=Math.ceil(total/rows);
+    for(let j=0;j<total;j+=cols){
+      const row=node('div',null,'td-fan'), n=Math.min(cols,total-j);
+      row.style.setProperty('--cards',n);
+      for(let i=0;i<n;i++){
+        const pick=j+i;
+        const b=button(null,async()=>{
+          if(busy||!choice.open||b.disabled||!deck.isConnected)return;
+          const rect=b.getBoundingClientRect();
+          b.classList.add('td-taken');
+          try{
+            await TideHand.take(rect,()=>submit('move',{at,target,pick}));
+          }finally{b.classList.remove('td-taken')}
+        },'td-back');
+        b.setAttribute('aria-label','Draw card '+(pick+1)+' of '+total);
+        b.innerHTML=TideHand.backArt;
+        const x=(i-(n-1)/2)/Math.max(2,(n-1)/2);
+        b.style.setProperty('--angle',(x*8)+'deg');
+        b.style.setProperty('--dip',(x*x*14)+'px');
+        b.style.setProperty('--wait',Math.min(10,pick)*33+'ms');
+        buttons.push(b);row.append(b);
+      }
+      deck.append(row);
+    }
+    deck.onkeydown=e=>{
+      const delta={ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[e.key];
+      if(!delta)return;
+      e.preventDefault();e.stopPropagation();
+      buttons[Math.max(0,Math.min(total-1,buttons.indexOf(e.target)+delta))].focus();
+    };
+    quantities.append(deck);
+    if(state.targets[at].length>1)
+      quantities.append(button('Choose another player',()=>steal(at),'td-change'));
+    show(choice,()=>{
+      if(state.code!==room||!mine()||state.phase!=='robber'||state.robber!==source||
+         !state.targets[at]?.includes(target)||state.players.find(p=>p.id===target)?.count!==total)return close();
+      for(const b of quantities.querySelectorAll('button'))b.disabled=busy;
+    });
+    buttons[Math.floor((Math.min(cols,total)-1)/2)].focus({preventScroll:true});
+  }
   const hints = {
     Point:'Worth one victory point. Your score already includes it. Other players see it when the game ends.',
-    Knight:'Move the robber and take a random good from an eligible neighbor. This knight counts toward the largest army.',
+    Knight:'Move the robber and draw a face-down resource from an eligible neighbor. This knight counts toward the largest army.',
     'Road Building':'Place up to two roads for free on your network.',
     Monopoly:'Collect every good of one type from the other players.',
     Invention:'Take up to two goods from the bank. You can take two of the same type.'

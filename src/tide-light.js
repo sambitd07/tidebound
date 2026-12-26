@@ -68,16 +68,7 @@ fn litWorld(color:vec3f,p:vec3f,n:vec3f,v:vec3f,kind:f32,time:f32)->vec3f {
  c+=grazing*grazing*night*vec3f(.016,.028,.048)*overhead;
  // Satin dice and the pale pips' surroundings retain useful contrast.
  if(kind>1.){c*=1.+night*.35;}
- if(cam.walk.w>.5){
-   let distanceToEye=length(p-cam.walk.xyz);
-   let floorMist=exp(-max(0.,p.y)*1.9);
-   let depth=max(0.,distanceToEye-.32);
-   let extinction=(.012+.010*gold+.009*shade)*(.6+.4*floorMist);
-   let haze=1.-exp(-depth*extinction);
-   let horizon=smoothstep(5.,40.,distanceToEye);
-   let air=tideAir(-v);
-   c=mix(c,air,mix(haze,1.,horizon));
- }else{
+ if(cam.walk.w<.5){
    // On the strategy map reserve haze for the far shore. Low sun catches
    // behind the ridges without washing out the centre of the playing area.
    let depth=smoothstep(2.3,8.,-dot(p,v));
