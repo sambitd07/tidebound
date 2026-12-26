@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Tidebound | Island trading</title>
+<style>
+:root{color-scheme:dark;--ink:#e8dcc7;--muted:#b9c6ad;--accent:#e3be7d;--line:#58674e;--panel:#28392d;--sea:#182c25;--gold:#c08e3a;--sage:#8b9d83;--moss:#606c38;--clay:#b08b6e;--oat:#d4b895;--serif:'Adobe Caslon Pro','Libre Caslon Text',Georgia,serif;--sans:'Greycliff CF',Epilogue,'Avenir Next','Trebuchet MS',sans-serif;font:14px/1.4 var(--sans);color:var(--ink);background:#15251e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 22% 40%,#324937,#15251e 75%);min-height:100dvh}
+h1,h2,h3,p{margin:0}h1,h2{font:normal 21px/1.2 var(--serif);color:var(--accent)}h1{font-size:26px;letter-spacing:.06em}
+h3,.kicker{font:700 10px/1.5 var(--sans);letter-spacing:.15em;text-transform:uppercase;color:var(--muted)}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);background:#182c25;padding:10px;border-radius:16px;min-width:0}
+button,summary{cursor:pointer}button{font-size:13px;font-weight:600;line-height:1.25;padding:9px 12px;background:linear-gradient(#445942,#374b37);box-shadow:inset 0 1px #e8dcc716,0 2px 3px #0e201b55;transition:border-color .32s ease,filter .32s ease,transform .32s ease}
+button:hover:enabled{filter:brightness(1.18);border-color:var(--accent)}button:active:enabled{transform:translateY(1px)}
+button:disabled{opacity:.62;cursor:not-allowed}button.primary{color:#241b0d;border-color:#d4b895;background:linear-gradient(#e3be7d,#c08e3a)}
+button.chosen{box-shadow:0 0 0 2px var(--accent);border-color:#16261e}
+:focus-visible{outline:3px solid #e3be7d;outline-offset:3px}.hidden,[hidden]{display:none!important}.muted,small{color:var(--muted)}
+header,.row,.brand,.room,.boardTop,.bar,.dice,.turn,.badges{display:flex;align-items:center;gap:8px}.row,.room{flex-wrap:wrap}.bar,header{justify-content:space-between}
+header{padding:8px clamp(12px,2vw,32px);min-height:56px;background:linear-gradient(180deg,#24392e,#1b2c23);border-bottom:1px solid #8e7647;box-shadow:0 3px 20px #0e201b77}
+.brand svg{width:38px;height:38px;color:var(--accent)}.room{justify-content:flex-end}.room button,.boardTop button{font-size:12px;padding:8px 10px}
+.room button[aria-pressed=false]{color:var(--muted);background:transparent}.room form{margin:0}#roomLabel{font-variant-numeric:tabular-nums;color:var(--accent);letter-spacing:.12em;font-weight:600}
+.panel,dialog{background:linear-gradient(145deg,#304434,#25372b 90%);border:1px solid var(--line);border-radius:20px;box-shadow:inset 0 1px #e8dcc70a,0 8px 22px #12221955;padding:14px;min-width:0}
+.lobby{max-width:970px;margin:0 auto;padding:clamp(40px,10vh,120px) 24px;display:grid;grid-template-columns:1.16fr 1fr;align-items:center;gap:clamp(20px,5vw,76px)}
+.lobby h2{font-size:clamp(38px,5vw,66px);margin:12px 0 18px;line-height:1.02}.lobby p{max-width:40ch;font-size:16px;line-height:1.6}
+.lobby .panel{padding:clamp(20px,3vw,38px);border-color:#856f4d}.lobby input{display:block;width:100%;margin:7px 0 14px;padding:12px}
+.lobby button{width:100%;padding:13px}.lobby label{font-weight:600}.divide{margin:20px 0;display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}.divide:before,.divide:after{content:'';height:1px;background:var(--line);flex:1}
+.chart{display:block;width:min(370px,100%);color:#d4b895;margin-bottom:16px}
+#victims:empty,.err:empty,#offers:empty,#cards:empty{display:none}.err{color:#ffd2c0;background:#4b2823;padding:9px 12px;border-radius:16px;overflow-wrap:anywhere}
+#gameError{position:fixed;z-index:15;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;border:1px solid #c66b3d;box-shadow:0 6px 20px #12221988}
+#handCount,#bank{font-size:12px}#bank{line-height:1.6}#cards{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}#cards button{color:var(--accent);font-size:12px}
+.turn{justify-content:space-between}.turn>div{min-width:0}#turnStatus{overflow-wrap:anywhere;font:23px/1.15 var(--serif);color:var(--accent);margin-top:3px}.dice{gap:5px;flex:none;perspective:240px}
+.turnButtons{display:flex;gap:6px;margin-top:12px}.turnButtons button{flex:auto}#start{width:100%;margin-top:10px}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}.actions button{text-align:left;padding:8px 9px}.actions button small{font-size:11px;display:block;font-weight:400;margin-top:4px}
+.player{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:2px 9px;padding:7px 0;align-items:center;border-top:1px solid var(--line)}
+.player:first-child{margin-top:7px}.dot{height:10px;width:10px;border-radius:50%;box-shadow:0 0 7px #12221977}.player .stats{grid-column:2/-1;font-size:11px;color:var(--muted)}.player span{overflow-wrap:anywhere}.player .active,.player strong{color:var(--accent)}
+.feed{font-size:13px;max-height:146px;overflow:auto;scrollbar-color:#8b9d83 transparent;scrollbar-width:thin;overflow-wrap:anywhere}
+.feed div{padding:6px 0;border-top:1px solid #58674e88;color:#d6d8c4}.feed div:first-child{border:0}
+details{margin-top:8px}summary{font-size:12px;color:#b9c6ad}.rules p,dialog p{line-height:1.6;color:#d6d8c4;margin-top:10px}
+#scores{font-size:12px;margin-top:10px}.metric{display:grid;grid-template-columns:minmax(105px,1fr) 1fr 28px;gap:8px;align-items:center;margin:6px 0}.metric meter{width:100%;height:13px;accent-color:#d4b895}
+#offers{display:grid;gap:8px;margin-top:9px}.tradebox{border:1px solid var(--gold);border-radius:16px;padding:9px;overflow-wrap:anywhere;background:#182c25}.tradebox .row{margin-top:7px}.tradebox button{text-transform:capitalize}
+dialog{margin:auto;color:var(--ink);max-height:90dvh;width:min(460px,94vw);overflow-y:auto;padding:22px;border-color:#af905b}dialog::backdrop{background:#0e2118aa;backdrop-filter:blur(4px)}
+dialog h3{margin:16px 0 7px}dialog .row>*{flex:1}dialog select{width:100%}.tradegrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.tradegrid label,.qty{display:flex;align-items:center;justify-content:space-between;text-transform:capitalize;font-size:13px;gap:5px}
+.tradegrid input,.qty input{width:60px;padding:6px}.qty{margin:6px 0}dialog .primary{width:100%;margin-top:12px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+#connection{font-size:12px;color:#ffd1af}#room{letter-spacing:.1em;text-transform:uppercase}
+#room::placeholder{text-transform:none;letter-spacing:normal}#entryError{margin-top:10px}
+.player[aria-current=true] .dot{box-shadow:0 0 0 2px #182c25,0 0 0 3px var(--accent)}
+.player strong{font-size:13px;font-variant-numeric:tabular-nums}.stats b{font-weight:600;color:var(--accent)}
+#pieces{text-align:right;letter-spacing:.04em;text-transform:none;font-size:11px}
+#game:is([data-phase=found],[data-phase=foundTrail],[data-phase=robber],[data-phase=discard],[data-phase=free]) .turnButtons,#game[data-phase=lobby] .handPanel,#game[data-phase=lobby] .turnButtons,#game[data-phase=lobby] .command,#game[data-phase=finished] .command,#game[data-phase=finished] .turnButtons{display:none}
+body:before{content:'';position:fixed;inset:0;pointer-events:none;opacity:.024;z-index:10;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='1' d='M0 0h170v170H0z'/%3E%3C/svg%3E")}
+.controlIcon{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;margin:auto;pointer-events:none}
+[data-close]{padding:8px}
+.sail{transform-origin:162px 97px;animation:bob 6s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-3px) rotate(1.4deg)}}
+.lobby .panel{border-radius:28px}.lobby p{font:18px/1.5 var(--serif)}
+#game[data-phase=roll] #roll:enabled,#game[data-phase=build] #end:enabled{border-color:var(--accent)}
+@media(max-width:680px){.lobby p{font-size:15px}.lobby .panel{padding:18px}}
+@media(max-width:680px){
+ header{position:relative}
+ .room{flex-basis:100%}
+ #roomLabel{position:absolute;top:14px;right:12px;white-space:nowrap}
+ #connection{order:8}
+}
+main[aria-busy=true] button:not(#leave){cursor:progress}
+#soundMenu{position:relative;margin:0}
+#soundMenu summary{display:flex;align-items:center;gap:6px;background:linear-gradient(#445942,#374b37);padding:8px 10px;font-size:12px;font-weight:600;line-height:1.25;color:var(--ink);border:1px solid var(--line);border-radius:16px}
+#soundMenu summary::-webkit-details-marker{display:none}
+#soundMenu summary:hover,#soundMenu[open] summary{border-color:var(--accent);color:var(--accent)}
+#soundMenu summary svg{width:15px;height:15px}
+.soundPanel{position:absolute;z-index:20;top:calc(100% + 9px);right:0;width:min(280px,calc(100vw - 24px));padding:14px 18px;border-color:var(--clay);box-shadow:0 14px 40px #0b170ec4}
+.channel{display:grid;grid-template-columns:1fr auto 60px;gap:6px 12px;align-items:center}
+.channel+.channel{border-top:1px solid var(--line);padding-top:12px;margin-top:10px}
+.channel label{font:19px var(--serif)}
+.channel output{font-size:13px;font-variant-numeric:tabular-nums;color:var(--accent)}
+.channel button{padding:5px 0}
+.channel button[aria-pressed=true]{background:#536b46;border-color:var(--sage)}
+.channel input{appearance:none;width:100%;height:24px;padding:0;border:0;margin:0;grid-column:1/-1;cursor:pointer;background:linear-gradient(to right,var(--accent) var(--level),var(--line) var(--level)) center/100% 5px no-repeat}
+.channel input::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border:2px solid var(--ink);border-radius:50%;box-shadow:0 2px 6px #15251e88;background:var(--gold)}
+.channel input::-moz-range-thumb{width:13px;height:13px;border:2px solid var(--ink);border-radius:50%;background:var(--gold)}
+.channel:has([aria-pressed=false]) input{opacity:.62}
+@media(max-width:680px){.soundPanel{position:fixed;right:12px;top:98px}}
+/* Edge controls float above the full-window water and terrain. */
+body.playing{overflow:hidden}
+body.playing:before{display:none}
+body.playing header{position:fixed;inset:0 0 auto;z-index:12;padding:6px 144px 6px 16px;min-height:50px;background:linear-gradient(#11281ff2,#1d3328d9);border-color:#ccab6c99;backdrop-filter:blur(12px);box-shadow:0 3px 16px #10231d44}
+body.playing .brand svg{width:32px;height:32px}
+body.playing h1{font-size:22px}
+body.playing .room>button,body.playing #soundMenu summary,body.playing .room form button{background:transparent;box-shadow:none;border-color:#a7b99055}
+body.playing #roomLabel{margin-right:6px}
+#game{--rail-width:clamp(300px,23vw,360px);--edge:14px;--glass:linear-gradient(150deg,#24392ef5,#14291fe6);--rim:1px solid #c2a46baf}
+#board{position:fixed;inset:0;width:100vw;height:100dvh;overflow:clip;isolation:isolate;background:radial-gradient(ellipse,#34728a,#193f50 65%,#143542)}
+#canvas,#flat,#overlay,#diceStage{position:absolute;inset:0;display:block;width:100%;height:100%}
+#overlay,#diceStage{overflow:clip;pointer-events:none}
+#diceStage{z-index:4}
+/* Only the rendered scene belongs behind the lens. Keep DOM labels and
+   legal targets in the playable viewport until the controls are hidden. */
+#game:not(.hud-hidden) #overlay{clip-path:inset(50px calc(var(--rail-width) + var(--edge)) 0 0)}
+#rendererStatus{position:fixed;bottom:8px;left:80px;color:var(--ink);font-size:11px;pointer-events:none;text-shadow:0 1px 4px #11231a}
+.boardTop{position:fixed;bottom:var(--edge);left:var(--edge);z-index:5;flex-direction:column;gap:1px;background:var(--glass);padding:4px;border:var(--rim);border-radius:23px;box-shadow:0 4px 15px #10231d66}
+.boardTop button{background:transparent;border-color:transparent;box-shadow:none;width:36px;height:36px;padding:0;color:var(--ink)}
+.boardTop button:hover:enabled{background:#445942}
+#resetView{color:var(--accent)}
+#hudToggle{position:fixed;top:8px;right:var(--edge);z-index:13;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;font-size:12px;color:var(--accent);border:var(--rim);background:#1a3028e8}
+#hudToggle .controlIcon{width:15px;height:15px}
+#hudToggle:focus-visible{outline-offset:1px}
+/* One outer lens floats above the island. The renderer bends and scatters
+   the scene behind it. The CSS rim and blur serve the Canvas fallback. */
+.side{
+ --ink:#fff;--muted:#f3f2ed;--accent:#ffe7b7;--line:#fff6e33d;
+ --sans:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI',sans-serif;
+ position:fixed;inset:60px var(--edge) var(--edge) auto;width:var(--rail-width);
+ display:flex;flex-direction:column;z-index:6;border-radius:28px;overflow:clip;
+ font:14px/1.36 var(--sans);color:var(--ink);text-shadow:0 1px 4px #160f0880,0 0 1px #120d0766;
+ padding:5px 6px 9px;background:#302c29eb;
+}
+#game.gpu-glass .side{background:linear-gradient(118deg,#fff1d805,#20160716 48%,#51320d0f)}
+#game:not(.gpu-glass) .side{
+ box-shadow:inset 0 1px 0 #fffcedd6,inset 0 3px 4px #63391e8c,
+  inset 0 -6px 2px #1d150cee,inset 0 -7px 2px #ffdc98a6,
+  inset -3px -3px 5px #fff7c4b3,inset 4px 1px 6px #ffffff55,0 9px 26px #0e120f47;
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ #game:not(.gpu-glass) .side{
+  background:radial-gradient(75% 24px at var(--shine,62%) 0,#ffedbc42,transparent),
+   linear-gradient(138deg,#fff2dd20,transparent 35%,#ffb96810),#271b102f;
+  -webkit-backdrop-filter:blur(10px) saturate(120%) brightness(.65);
+  backdrop-filter:blur(10px) saturate(120%) brightness(.65);
+ }
+}
+#game:not(.gpu-glass) .side::before,#game:not(.gpu-glass) .side::after{
+ content:'';position:absolute;pointer-events:none;inset:1px;border-radius:27px;
+ border:1px solid #fff8e593;border-bottom:2px solid #ffdaa4a8;
+}
+#game:not(.gpu-glass) .side::after{
+ inset:5px 5px 9px;border-radius:23px;border:1px solid #ffefd851;border-right-color:#ffda95aa;
+ box-shadow:2px 3px 3px #ffe3a871,4px 4px 4px #ffb44e48;
+}
+.side .panel{flex:none;margin:0;background:none;box-shadow:none;border:none;border-radius:0;padding:14px 0}
+.side .turnPanel{margin-inline:14px;padding:14px 0 13px}
+#railBody{
+ display:flex;flex-direction:column;min-height:0;padding:0 11px 12px 14px;flex:1;
+ overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#fff8e68c transparent;
+ scroll-padding-block:22px;--fade:0px;--tail:18px;
+ mask-image:linear-gradient(to bottom,transparent,#000 var(--fade),#000 calc(100% - var(--tail)),transparent)
+}
+#railBody.scrolled{--fade:20px}
+#railBody.atEnd{--tail:0px}
+#railBody:focus-visible{outline:1px solid #fff9;outline-offset:-4px}
+#railBody>.panel{border-top:1px solid var(--line)}
+.side .panel .bar{gap:6px}
+.side h2,.side #turnStatus,.side .ti-balance b{
+ color:var(--ink);font:600 17px/1.2 var(--sans);letter-spacing:-.025em
+}
+.side .bar>svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;opacity:.95;filter:drop-shadow(0 1px 2px #140d0755)}
+.side .bar>h2{margin-right:auto}
+.side #turnStatus{font-size:25px;line-height:1.14}
+.side .kicker{font-weight:600;letter-spacing:.065em;color:var(--muted)}
+.side #notice,.side .feed div,.side #bank,.side #lastTurn summary{color:var(--muted)}
+.side .feed{scrollbar-color:#fff8e68c transparent}
+.side .feed div{border-color:var(--line)}
+.side .player .stats{font-size:11.5px}
+.side .player[aria-current=true] .dot{box-shadow:0 0 0 2px #271e1547,0 0 0 3px #fff6d5ed}
+.side .ti-track{background:#30231850;box-shadow:inset 0 1px 2px #20171045}
+.side .ti-track i{background:linear-gradient(100deg,#ffdc99,#fff7da)}
+.side .tradebox{background:#22190f2b;border-color:#fff6e35c}
+.side #bank>span:last-child:not(.td-good){display:none}
+.side button:not(.ti-score){
+ color:var(--ink);font:600 13px/1.25 var(--sans);text-shadow:inherit;
+ border-radius:18px;border:1px solid #fff8eb42;background:#ffffff16;
+ box-shadow:inset 0 1px 1px #ffffff14;
+ transition:background-color .22s ease,box-shadow .25s ease,transform .32s cubic-bezier(.22,1.65,.48,1);
+}
+.side .actions button:not(.ti-score){border-radius:14px;display:flex;flex-direction:column;gap:2px}
+.side .actions button small{font-weight:500;gap:4px}
+.side button:disabled:not(.ti-score){opacity:1;color:#f3f1ebe0;border-color:#fff9ea26;background:#241c1123;box-shadow:none}
+.side button:disabled small{opacity:.84}
+.side button:enabled:not(.ti-score):hover{
+ filter:none;transform:translateY(-1px) scale(1.012);background-color:#ffffff2e;
+ box-shadow:inset 0 1px 2px #fff5,0 2px 6px #20150830;
+}
+.side button:enabled:not(.ti-score):active{transform:scale(.965);transition-duration:.095s}
+.side button.primary:enabled:not(.ti-score),.side button.chosen:enabled:not(.ti-score),.side #cards button.primary{
+ background:linear-gradient(160deg,#fff9ea,#ffdfa2);color:#372306;text-shadow:none;
+ border-color:#fff4d2;box-shadow:inset 0 1px 2px #fff9,0 2px 7px #25180b33;
+}
+.side button.chosen small{color:#372306}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){
+ #game .side#controlRail{background:#282724;backdrop-filter:none;-webkit-backdrop-filter:none}
+ #game .side::before,#game .side::after{display:none}
+ #railBody{mask-image:none}
+}
+@media(prefers-reduced-motion:reduce){.side button:enabled:not(.ti-score):is(:active,:hover){transform:none}}
+#notice{font-size:12px;line-height:1.38;color:#d7decb;margin-top:7px;overflow-wrap:anywhere}
+#notice button{padding:4px 9px;margin-left:8px;font-size:12px}
+.turnButtons{margin-top:9px}
+.turnButtons button{padding:9px 6px}
+.command{order:2}.ledger{order:1}.hold{order:3}.crew{order:4}.island{order:5}.log{order:6}
+#game[data-phase=lobby] .crew{order:-2}
+#game[data-phase=lobby] .island{order:-1}
+#game[data-phase=lobby] .hold{display:none}
+#game:not([data-phase=lobby]) .island #scores{margin-top:4px}
+#bank{margin-top:8px}
+.actions button{padding:8px 11px;border-radius:16px}
+.actions button small{display:flex;gap:3px;align-items:center;min-height:18px;margin-top:3px;font-size:12px;color:var(--ink);font-weight:600}
+.actions .resourceIcon{width:17px;height:17px}
+.handPanel{position:fixed;bottom:0;left:0;right:calc(var(--rail-width) + 2 * var(--edge));margin:auto;width:min(650px,calc(100vw - var(--rail-width) - 168px));height:145px;overflow:visible;z-index:4}
+.hud-hidden :is(.side,.boardTop,.handPanel,#rendererStatus),body.hide-controls header{display:none}
+.hud-hidden #hudToggle{top:var(--edge)}
+@media(max-height:830px){
+ .side .panel{padding-block:11px}.player{padding:5px 0}
+ .actions{gap:6px}.actions button{padding:6px 10px}
+ .feed{max-height:106px}
+}
+@media(max-height:450px){.side .turnPanel{max-height:50%;overflow:auto}}
+@media(max-width:900px){
+ #game{--rail-width:260px}
+ body.playing .brand h1{display:none}
+ body.playing .room{gap:5px}
+ .side .panel{padding-block:10px}
+ .turnButtons button{font-size:12px}
+}
+@media(max-width:700px){
+ body.playing .brand,body.playing .room form,body.playing #copyRoom{display:none}
+ body.playing .room{flex-basis:auto;justify-content:start}
+ body.playing #roomLabel{position:static}
+ #game{--rail-width:min(260px,80vw)}
+ .handPanel{display:none}
+}
+@media(max-width:680px){.lobby{display:block;padding:32px 18px}.lobby .panel{margin-top:20px}.lobby h2{font-size:36px}.chart{width:190px}}
+#worldTools{position:fixed;z-index:14;left:196px;top:8px;display:flex;align-items:center;gap:7px}
+#worldTools button{display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:12px;line-height:1.25;border:1px solid #a7b99055;border-radius:16px;color:var(--ink);padding:8px 11px;background:#182c2599;box-shadow:none}
+#worldTools button:hover:enabled{border-color:var(--accent);color:var(--accent)}
+#worldTools .controlIcon{width:15px;height:15px;color:var(--accent);margin:0}
+#worldTools #exploreBtn{background:#4e674688}
+#game:not(.roaming) #exitRoam,#game:not(.roaming) #roamHelp,#game.hud-hidden #worldTools,
+#game.roaming :is(#overlay,#hudToggle,#exploreBtn,.boardTop,.side,.handPanel,#rendererStatus,#ti-panel),body.in-roam header{display:none}
+#game.roaming #worldTools{left:14px;top:14px}
+#game.roaming #worldTools>button{background:#162a21e8;border:var(--rim);box-shadow:0 4px 12px #0e201b55}
+#roamHelp{position:fixed;z-index:5;bottom:18px;left:50%;transform:translateX(-50%);pointer-events:none;color:var(--ink);background:var(--glass);border:var(--rim);border-radius:20px;padding:10px 21px;text-align:center;font-size:12px;white-space:nowrap;box-shadow:0 4px 15px #10231d55}
+#roamHelp kbd{display:inline-block;font:600 12px var(--sans);border:1px solid #a7b99077;border-bottom-width:2px;border-radius:7px;padding:1px 6px;margin:0 3px 0 12px}
+#roamHelp kbd:first-child{margin-left:0}
+#game:fullscreen{width:100vw;height:100dvh;background:#13271f;overflow:hidden}
+#game.roaming:not(.touch-roam) #exitRoam,#game:not(.touch-roam) .touchKeys,#game.touch-roam .desktopKeys{display:none}
+#game.roaming #gameError{top:18px;bottom:auto}
+#game.roaming #board:focus{outline:none}
+#game.roaming #roamHelp{max-width:95vw;white-space:normal}
+#roamFPS{display:none;position:absolute;z-index:5;top:14px;right:14px;padding:5px 10px;pointer-events:none;font:600 12px/1.3 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.025em;color:#fff;background:#101912a8;border:1px solid #ffffff38;border-radius:16px}
+#game.roaming #roamFPS{display:block}
+#roamStatus{font:17px var(--serif);color:var(--accent);margin-bottom:6px}
+@media(max-width:1190px){body.playing h1{display:none}#worldTools{left:58px}}
+@media(max-width:995px){body.playing #copyRoom,body.playing .room form{display:none}}
+@media(max-width:850px){#worldTools{top:60px;left:14px}}
+</style>
+<!-- include tide-inspector.css -->
+<!-- include tide-dialogs.css -->
+<!-- include tide-dice.css -->
+<!-- include tide-hand.css -->
+</head><body>
+<header>
+<div class="brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="M24 1 28 20 47 24 28 28 24 47 20 28 1 24 20 20Z"/><path fill="currentColor" d="M24 1 24 24 20 20ZM47 24 24 24 28 20ZM24 47 24 24 28 28ZM1 24 24 24 20 28Z"/></svg><h1>Tidebound</h1></div>
+<div class="room"><span id="connection" role="status" hidden>Reconnecting…</span><span id="roomLabel"></span><button id="copyRoom" class="hidden" data-tip="Copy the six-character code so friends can join your room.">Copy code</button><button id="leave" class="hidden" data-tip="Return to the room menu. Rejoin using your room code in this browser.">Rooms</button><details id="soundMenu">
+<summary aria-label="Audio settings"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></svg>Audio</summary>
+<div class="panel soundPanel" role="group" aria-label="Audio settings">
+<div class="channel">
+<label for="musicVolume">Music</label><output id="musicLevel" for="musicVolume"></output>
+<button id="musicToggle" aria-label="Music enabled" aria-pressed="true">On</button>
+<input type="range" id="musicVolume" min="0" max="100" value="50" aria-label="Music volume">
+</div>
+<div class="channel">
+<label for="fxVolume">Effects</label><output id="fxLevel" for="fxVolume"></output>
+<button id="fxToggle" aria-label="Sound effects enabled" aria-pressed="true">On</button>
+<input type="range" id="fxVolume" min="0" max="100" value="50" aria-label="Effects volume">
+</div>
+</div>
+</details><button id="rulesBtn">Guide</button><form method="post" action="/catan/logout"><button data-tip="Sign out of this game session. Your current player seat cannot be recovered after signing out.">Sign out</button></form></div>
+</header>
+<main id="entry" class="lobby">
+<section>
+<svg class="chart" viewBox="0 0 360 143" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
+<circle cx="166" cy="64" r="57" stroke-opacity=".48" fill="#c08e3a" fill-opacity=".13"/><circle cx="166" cy="64" r="52" stroke-dasharray="1 5" stroke-opacity=".62"/>
+<path d="M1 108H119L141 116H207L226 108H353M10 116H92M236 116H317M24 126H144M200 126H342M111 136H186M112 96H213L198 110H130Z"/>
+<g class="sail"><path d="M111 96H213L198 110H130Z" fill="#606c38"/><path d="M163 18V96M167 22 203 86H167ZM157 34 119 86H157ZM162 17 187 21 162 26Z" fill="currentColor" fill-opacity=".21" stroke-width="1.5"/></g>
+<path d="M6 98 42 76 61 89 87 60 111 85M50 98 87 60 99 79M226 98 252 78 268 90 307 51 355 98M282 76 307 51 329 85M247 32q7-7 14 0 6-8 13-4M71 42q7-7 14 0 6-8 13-4" stroke-opacity=".72"/>
+</svg>
+<div class="kicker">Private island game · 2–4 players</div><h2>Play Tidebound</h2><p class="muted">Settle the coast, connect your towns and trade across the island. The first player to reach ten points on their turn wins.</p>
+</section>
+<section class="panel"><label for="name">Your nickname</label><input id="name" maxlength="24" placeholder="Nickname" autocomplete="nickname"><button id="create" class="primary">Create a room</button><div class="divide">or join a friend</div><label for="room">Room code</label><input id="room" maxlength="6" placeholder="Six characters" autocapitalize="characters" spellcheck="false"><button id="join">Join room</button><div class="err" id="entryError" role="alert"></div></section>
+</main>
+<main id="game" class="layout hidden">
+<div id="worldTools" role="group" aria-label="Island view">
+<button id="exploreBtn" data-tip="Explore in fullscreen with mouse control. Press Escape to return to the board.">
+<svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m7 21 4-6 2-7-5 2-2 4m7-6 3 5 3 1m-8 1 5 2 1 5"/></svg>Explore</button>
+<button id="exitRoam"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-6 6 6 6m-6-6h12q5 0 5-5V5"/></svg>Back to board</button>
+</div>
+<output id="roamFPS" aria-live="off">– FPS</output>
+<div id="roamHelp">
+<div id="roamStatus" role="status"></div>
+<div class="desktopKeys"><kbd>WASD</kbd> Move <kbd>Mouse</kbd> Look <kbd>Shift</kbd> Sprint <kbd>Space</kbd> Jump <kbd>Esc</kbd> Exit</div>
+<div class="touchKeys">Drag left to move · Drag right to look</div>
+</div>
+<button id="hudToggle" aria-expanded="true" aria-controls="controlRail" aria-keyshortcuts="H" data-tip="Press H to hide or restore the controls.">
+<svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
+<span id="hudText">Hide controls</span></button>
+<div class="board" id="board">
+<canvas id="canvas" aria-label="Three-dimensional island"></canvas><canvas hidden id="flat" style="position:absolute;inset:0" aria-label="Island map"></canvas><div class="overlay" id="overlay"></div>
+<div id="diceStage" aria-hidden="true"></div>
+</div>
+<div class="boardTop" role="group" aria-label="Camera">
+<button id="rotateL" aria-label="Rotate left" data-tip="Rotate the island left"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 2 8 M4 4v6h6"/></svg></button><button id="rotateR" aria-label="Rotate right" data-tip="Rotate the island right"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8 M20 4v6h-6"/></svg></button>
+<button id="zoomOut" aria-label="Zoom out" data-tip="Zoom out"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button id="zoomIn" aria-label="Zoom in" data-tip="Zoom in"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button><button id="resetView" aria-label="Reset view" data-tip="Reset the camera to the starting view"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></svg></button>
+</div>
+<span id="rendererStatus" role="status"></span>
+<section class="handPanel" aria-label="Your resource cards"><div id="hand" class="hand"></div></section>
+<div class="err" id="gameError" role="alert"></div>
+<aside class="side" id="controlRail" aria-label="Game controls">
+<section class="panel turnPanel">
+<div class="turn"><div><div class="kicker" id="round"></div><div id="turnStatus"></div></div><div id="dice" class="dice" role="img" hidden></div></div>
+<div id="notice" role="status"></div><div id="victims" class="row"></div>
+<div class="turnButtons"><button id="roll" class="primary" data-tip="Roll two dice to produce goods on matching tiles.">Roll dice</button><button id="end" data-tip="Pass play to the next player. Open trade offers will close.">End turn</button><button id="tradeBtn" data-tip="Trade directly with a player or exchange goods at your best port rate.">Trade</button></div>
+</section>
+<div id="railBody" role="region" tabindex="0" aria-label="Game details and actions">
+<section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
+<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><div id="scores"></div></section>
+<section class="panel ledger"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><h2 id="turnLabel">This turn</h2><span class="kicker" id="turnPhase"></span></div><div id="transcript" class="feed" role="log" aria-live="polite"></div><div id="offers"></div><details id="lastTurn"><summary>Previous turn</summary><div class="feed" id="previousTurn"></div></details></section>
+<section class="panel command"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg><h2>Build</h2><span class="kicker" id="pieces"></span></div>
+<div class="actions">
+<button data-mode="trail" data-tip="Connect an open road to your settlement, city or an unblocked road.">Road<small>1 timber · 1 clay</small></button>
+<button data-mode="camp" data-tip="Build on your network at least two edges from any settlement or city.">Settlement<small>Timber · clay · grain · wool</small></button>
+<button data-mode="haven" data-tip="Upgrade a settlement for an extra point and double production.">City<small>2 grain · 3 ore</small></button>
+<button id="charter" data-tip="Draw a development card. New cards are playable on your next turn.">Buy card<small>Grain · wool · ore</small></button>
+</div></section>
+<section class="panel hold"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10M14 8v6m-3-3h6"/></svg><h2>Cards &amp; bank</h2><div id="handCount" class="muted"></div></div><div id="cards"></div><div id="bank" class="muted"></div></section>
+<section class="panel log"><details style="margin:0"><summary>Game history</summary><div id="feed" class="feed"></div></details></section>
+</div></aside></main>
+<dialog id="tradeDialog" aria-label="Trade"><div class="bar"><h2>Trade</h2><button data-close aria-label="Close trade"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div id="tradeForm"><h3>Trade with</h3><select id="partner" aria-label="Trading partner"></select><h3>Player exchange</h3><div class="tradegrid" id="tradeInputs"><strong>Offer</strong><strong>Request</strong></div><button id="offer" class="primary">Send offer</button><h3>Bank &amp; ports</h3><div class="row"><select id="giveMarket" aria-label="Give to bank"></select><span style="flex:0">for</span><select id="wantMarket" aria-label="Receive from bank"></select></div><button id="market" class="primary">Exchange</button></div>
+<div class="err" id="tradeError" role="alert"></div></dialog>
+<dialog id="chooseDialog" aria-labelledby="chooseHeading"><div class="bar"><h2 id="chooseHeading"></h2><button data-close aria-label="Close resource selection"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="chooseHint"></p><div id="quantities"></div><button id="confirmChoice" class="primary">Confirm</button><div class="err" id="choiceError" role="alert"></div></dialog>
+<dialog id="guide" aria-label="Island guide"><div class="bar"><h2>Island guide</h2><button data-close aria-label="Close guide"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<h3>Explore the island</h3><p>Press H to hide or show the controls. Scroll the right panel to see all actions, players and island scores. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
+<h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Move your mouse to look around, walk with WASD, hold Shift to sprint and press Space to jump. Press Escape to return to the board. Live play continues while you explore.</p><p>The island cycles through day and night. Weather changes as you play.</p>
+<h3>Found your settlements</h3><p>Place a settlement and a connected road, then repeat in reverse player order. Your second settlement supplies one good from each neighboring productive tile.</p>
+<h3>Collect and trade</h3><p>Roll the dice. Matching tiles pay one good per settlement and two per city. A seven makes anyone holding over seven goods discard half, rounded down. Drag the robber to another tile or select its number. This blocks production there. Choose a player if prompted to take one random good.</p>
+<p>Offer trades to players or exchange goods with the bank. A settlement at a port unlocks its lower rate. Select a good in your hand to set the bank offer.</p>
+<h3>Expand your network</h3><p>Choose a building and select a legal location on the map. Settlements must be at least two edges apart. Upgrade a settlement into a city to free up a settlement piece. You may play one eligible development card each turn, including before rolling.</p>
+<h3>Reach ten points</h3><p>Each settlement is worth one point and each city two. The longest route of at least five roads and the largest army of at least three knights each award two points. Point cards stay hidden until victory.</p></dialog>
+<!-- include tide-music.js -->
+<script>
+const G=['timber','clay','grain','wool','ore'], colors=['#c2d6a6','#e3a281','#e4bf72','#e8dcc7','#c0cac1'];
+const $=id=>document.getElementById(id);let state=null,code='',mode=null,busy=false,timer=null;const act=async(type,extra={})=>send({type,room:code,...extra});
+function node(tag,text,cls){let x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x}
+
+const activeEffects=new Set(),effectLevels=new WeakMap();
+const volume={};
+function musicGain(){return .045*volume.music/100}
+let unlocked=false;
+const enabled={music:localStorage.getItem('tideMusic')!=='off',fx:localStorage.getItem('tideEffects')!=='off'};
+function clip(name){return '/catan/audio/'+name+'.mp3'}
+function effect(name,gain=.48){
+ if(!unlocked||!enabled.fx||!volume.fx||document.hidden||!name||activeEffects.size>=4)return;
+ const sound=new Audio(clip(name));
+ effectLevels.set(sound,gain);
+ sound.volume=gain*volume.fx/100;
+ activeEffects.add(sound);
+ sound.onended=sound.onerror=()=>activeEffects.delete(sound);
+ sound.play().catch(sound.onended)
+}
+function score(s,a){
+ TideMusic.update(s,{
+  gain:unlocked&&enabled.music&&volume.music&&!document.hidden?musicGain():0,
+  action:a?.type,position:()=>cam.roam
+ });
+}
+function soundChange(old,s,a={}){
+ score(s,a);
+ if(!old||old.code!==s.code){effect('hex_tiles_shuffle');return}
+ if(s.phase==='finished'&&old.phase!=='finished'){effect(s.winner==='me'?'victory_fanfare_v2':'defeat_v2',.62);return}
+ if(s.longest&&old.longest!==s.longest){effect('longest_route_award');return}
+ if(s.largest&&old.largest!==s.largest){effect('largest_army_award');return}
+ let cue=({reroll:'hex_tiles_shuffle',start:'pieces_pour',trail:'build_road',camp:'build_settlement',haven:'build_city',discard:'cards_discard',market:'trade_accept',accept:'trade_accept',offer:'card_deal',dev:'card_draw',move:a.target?'robber_steal':'robber_move',play:a.card==='Knight'?'knight_play':'card_flip'})[a.type];
+ if(!cue){
+  const upgrade=Object.keys(s.sites).find(k=>s.sites[k].level!==old.sites[k]?.level);
+  if(old.board.variant!==s.board.variant)cue='hex_tiles_shuffle';
+  else if(upgrade!==undefined)cue=s.sites[upgrade].level===2?'city_place':'settlement_place';
+  else if(Object.keys(s.trails).length>Object.keys(old.trails).length)cue='road_place';
+  else if(s.robber!==old.robber)cue='robber_move';
+  else if(s.offers.length>old.offers.length)cue='card_deal';
+  else if(old.phase==='lobby'&&s.phase==='found')cue='pieces_pour'
+ }
+ if(s.players[s.turn]?.id==='me'&&old.players[old.turn]?.id!=='me')cue='your_turn';
+ effect(cue)
+}
+for(const [key,label] of [['music','Music'],['fx','Effects']]){
+ const button=$(key+'Toggle'),slider=$(key+'Volume'),level=$(key+'Level');
+ const pref='tide'+label+'Volume',savedLevel=Number(localStorage.getItem(pref)??50);
+ volume[key]=Number.isFinite(savedLevel)?Math.max(0,Math.min(100,Math.round(savedLevel))):50;
+ function sync(){
+  button.textContent=enabled[key]?'On':'Muted';
+  button.setAttribute('aria-pressed',String(enabled[key]));
+  slider.value=String(volume[key]);
+  level.value=slider.value+'%';
+  slider.style.setProperty('--level',level.value);
+  slider.setAttribute('aria-valuetext',level.value);
+ }
+ slider.oninput=()=>{
+  volume[key]=slider.valueAsNumber;
+  localStorage.setItem(pref,slider.value);
+  sync();
+  if(key==='music'){
+   score(state);
+  }else for(const sound of activeEffects)sound.volume=effectLevels.get(sound)*volume.fx/100;
+ };
+ if(key==='fx')slider.onchange=()=>effect('piece_pickup');
+ sync();
+ button.onclick=()=>{
+  enabled[key]=!enabled[key];sync();
+  localStorage.setItem('tide'+label,enabled[key]?'on':'off');
+  if(key==='music')score(state);
+  else if(enabled.fx)effect('piece_pickup');
+  else{for(const sound of activeEffects)sound.pause();activeEffects.clear()}
+ }
+}
+const soundMenu=$('soundMenu');
+function updateRoamStatus(){
+ if(!state)return;
+ const mine=state.players[state.turn].id==='me';
+ const pending=state.discard||state.phase==='finished'||(mine&&['free','robber'].includes(state.phase));
+ $('exploreBtn').disabled=!!pending;
+ if(!cam.roam)return;
+ const status=state.phase==='lobby'?'Lobby · '+state.players.length+' players':
+  'Round '+state.round+' · '+$('turnStatus').textContent;
+ $('roamStatus').textContent=status;
+ if(pending||(!startedMyTurn&&mine&&state.phase!=='lobby')||state.offers.some(o=>o.to==='me'&&!seenOffers.has(o.id))){
+  cam.exitRoam();
+ }
+}
+let startedMyTurn=false,seenOffers=new Set();
+const roamSurface=$('game');
+let screenRequest=0,ownedScreen=false,screenActive=false;
+function releaseRoamScreen(){
+ if(!ownedScreen||document.fullscreenElement!==roamSurface)return;
+ ownedScreen=false;
+ screenActive=false;
+ try{document.exitFullscreen()?.catch(()=>{})}catch{}
+}
+function screenDenied(request){
+ if(request!==screenRequest)return;
+ ownedScreen=false;
+ if(cam.roam)showError('Fullscreen unavailable. Explore in this window and press Escape to return.');
+}
+$('exploreBtn').onclick=e=>{
+ if(!state||busy||cam.roam||roamSurface.classList.contains('rolling'))return;
+ TideInspector.close();
+ soundMenu.open=false;
+ startedMyTurn=state.phase!=='lobby'&&state.players[state.turn].id==='me';
+ seenOffers=new Set(state.offers.map(o=>o.id));
+ const touch=e.pointerType==='touch';
+ roamSurface.classList.toggle('touch-roam',touch);
+ // Both browser APIs must run during the trusted click. Fullscreen consumes
+ // user activation, so request pointer lock first without awaiting either.
+ cam.enterRoam(touch?'touch':'mouse');
+ if(!cam.roam||document.fullscreenElement)return;
+ const request=++screenRequest;
+ ownedScreen=true;
+ try{
+  const entering=roamSurface.requestFullscreen({navigationUI:'hide'});
+  entering?.catch(()=>screenDenied(request));
+ }catch{screenDenied(request)}
+};
+$('exitRoam').onclick=()=>cam.exitRoam();
+roamSurface.addEventListener('roamlockerror',()=>{
+ if(cam.roam)cam.exitRoam();
+ showError('Mouse capture was blocked. Click Explore again and allow mouse control for this site.');
+});
+document.addEventListener('fullscreenchange',()=>{
+ if(!ownedScreen)return;
+ if(document.fullscreenElement===roamSurface){
+  if(!cam.roam){releaseRoamScreen();return}
+  screenActive=true;
+  $('board').focus({preventScroll:true});
+ }else if(screenActive){
+  ownedScreen=screenActive=false;
+  if(cam.roam)cam.exitRoam();
+ }
+});
+roamSurface.addEventListener('roamchange',()=>{
+ const active=!!cam.roam;
+ document.body.classList.toggle('in-roam',active);
+ score(state);
+ if(active)updateRoamStatus();
+ else{
+  releaseRoamScreen();
+  roamSurface.classList.remove('touch-roam');
+  $('exploreBtn').focus({preventScroll:true});
+ }
+});
+function dismissSound(e){
+ if(soundMenu.open&&!soundMenu.contains(e.target))soundMenu.open=false;
+}
+document.addEventListener('pointerdown',dismissSound,true);
+document.addEventListener('focusin',dismissSound);
+document.addEventListener('keydown',e=>{
+ if(soundMenu.open&&e.key==='Escape'){
+  soundMenu.open=false;
+  soundMenu.querySelector('summary').focus();
+  e.preventDefault();
+ }
+});
+function activateAudio(e){
+ if(e.target?.id==='musicToggle'&&enabled.music){unlocked=true;return}
+ unlocked=true;score(state)
+}
+document.addEventListener('click',activateAudio,true);
+document.addEventListener('keydown',()=>{if(!unlocked){unlocked=true;score(state)}});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){for(const sound of activeEffects)sound.pause();activeEffects.clear()}
+ score(state)
+});
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>effect('piece_pickup')));
+
+
+let errorTimer;
+function showError(message){
+ clearTimeout(errorTimer);
+ const box=$(state?'gameError':'entryError');
+ box.textContent='';
+ if(!message||TideDialogs.error(message))return;
+ box.textContent=message;
+ if(state)errorTimer=setTimeout(()=>box.textContent='',5600);
+}
+function resourceIcon(i){
+ const wrap=node('span');
+ wrap.innerHTML=TideInspector.icon(G[i]);
+ const svg=wrap.firstElementChild;
+ svg.classList.add('resourceIcon');
+ return svg;
+}
+const roomTags=new Map();
+let generation=0, pendingPoll=null, delay=2500, immediate=false;
+function stopPoll(){
+ clearTimeout(timer);
+ pendingPoll?.abort();
+ pendingPoll=null;
+}
+function startPoll(){
+ clearTimeout(timer);
+ if(code&&!busy&&!document.hidden&&state?.phase!=='finished')timer=setTimeout(refresh,delay);
+}
+// Wait for the authoritative dice to land before opening a discard prompt.
+async function revealRoll(next){
+ if(!state||state.code!==next.code||!next.dice)return;
+ if(state.dice&&state.turn===next.turn&&state.round===next.round)return;
+ if(cam.roam){cam.exitRoam();drawBoard(true)}
+ const pending=TideDice.update(next);
+ if(!pending)return;
+ $('game').classList.add('rolling');
+ $('roll').disabled=true;
+ $('roll').textContent='Rolling...';
+ TideInspector.close();
+ try{await pending}finally{
+  $('game').classList.remove('rolling');
+  $('roll').textContent='Roll dice';
+ }
+}
+async function send(a){
+ if(busy)return false;
+ busy=true;
+ const epoch=++generation;
+ const surface=$(state?'game':'entry');
+ surface.setAttribute('aria-busy','true');
+ stopPoll();
+ roomTags.delete(code);
+ delay=2500;
+ showError('');
+ try{
+  const r=await fetch('/catan/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});
+  if(epoch!==generation)return;
+  if(r.status===401){location.reload();return}
+  const j=await r.json();
+  if(epoch!==generation)return;
+  if(!r.ok){effect('invalid_move');throw Error(j.error)}
+  if(a.type==='create'||a.type==='join'){
+    code=j.code;
+    localStorage.setItem('tideRoom',code);
+  }
+  if(j.code!==code)return;
+  roomTags.delete(code);
+  $('connection').hidden=true;
+  await revealRoll(j);
+  if(epoch!==generation)return;
+  soundChange(state,j,a);
+  state=j;mode=null;busy=false;
+  render();
+  if(['start','reroll'].includes(a.type))focusMap();
+  return true;
+ }catch(e){if(epoch===generation)showError(e.message);return false}
+ finally{
+  if(epoch===generation){
+   surface.removeAttribute('aria-busy');
+   busy=false;
+   if(immediate){immediate=false;refresh()}else startPoll();
+  }
+ }
+}
+document.addEventListener('visibilitychange',()=>{
+ stopPoll();
+ if(!document.hidden){
+  delay=2500;
+  if(busy)immediate=true;else refresh();
+ }
+});
+async function refresh(){
+ if(!code||busy||document.hidden||state?.phase==='finished'||pendingPoll)return;
+ clearTimeout(timer);
+ const room=code,epoch=generation,controller=new AbortController();
+ pendingPoll=controller;
+ const current=()=>pendingPoll===controller&&epoch===generation&&room===code&&!controller.signal.aborted;
+ const tag=state?.code===room?roomTags.get(room):null;
+ const backoff=()=>{delay=Math.min(state?.phase==='lobby'?10000:5000,delay*1.5)};
+ try{
+  const r=await fetch('/catan/api?room='+encodeURIComponent(room),{
+   cache:'no-store',signal:controller.signal,headers:tag?{'If-None-Match':tag}:{}
+  });
+  if(!current())return;
+  if(r.status===304){$('connection').hidden=true;backoff();return}
+  if(r.status===401){location.reload();return}
+  if(r.status===403||r.status===404){
+   $('leave').onclick();
+   showError('Room unavailable. Join with a room code or create a new game.');
+   return;
+  }
+  if(!r.ok){$('connection').hidden=false;backoff();return}
+  const j=await r.json();
+  if(!current()||j.code!==room)return;
+  $('connection').hidden=true;
+  const next=r.headers.get('ETag');
+  if(next&&next===tag){backoff();return}
+  await revealRoll(j);
+  if(!current())return;
+  if(next)roomTags.set(room,next);else roomTags.delete(room);
+  delay=2500;soundChange(state,j);state=j;render();
+ }catch(e){if(current()){$('connection').hidden=false;backoff()}}
+ finally{if(current()){pendingPoll=null;startPoll()}}
+}
+$('create').onclick=()=>send({type:'create',name:$('name').value});
+$('join').onclick=()=>send({type:'join',name:$('name').value,room:$('room').value.trim().toUpperCase()});
+$('room').onkeydown=e=>{if(e.key==='Enter')$('join').click()};
+$('name').onkeydown=e=>{if(e.key==='Enter')$($('room').value.trim()?'join':'create').click()};
+$('copyRoom').onclick=async()=>{
+ try{
+  await navigator.clipboard.writeText(code);
+  $('copyRoom').textContent='Copied!';
+  setTimeout(()=>$('copyRoom').textContent='Copy code',1500);
+ }catch{showError('Copy the room code '+code)}
+};
+$('leave').onclick=()=>{
+ if(cam.roam)cam.exitRoam();
+ generation++;busy=false;immediate=false;
+ $('game').removeAttribute('aria-busy');$('entry').removeAttribute('aria-busy');
+ stopPoll();roomTags.delete(code);delay=2500;
+ TideInspector.update(null);TideDice.reset();
+ $('room').value=code;
+ state=null;mode=null;TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
+ $('entry').classList.remove('hidden');$('game').classList.add('hidden');
+ document.body.classList.remove('playing','hide-controls');
+ $('roomLabel').textContent='';$('copyRoom').classList.add('hidden');$('leave').classList.add('hidden');
+ $('entryError').textContent=$('gameError').textContent='';$('connection').hidden=true;
+ $('room').focus();
+};
+$('rulesBtn').onclick=()=>$('guide').showModal();
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+for(const [id,action] of Object.entries({start:'start',roll:'roll',end:'end',charter:'dev',reroll:'reroll'})){
+ $(id).onclick=()=>act(action);
+}
+const builds=document.querySelectorAll('[data-mode]');
+for(const [button,cost] of [[builds[0],[1,1]],[builds[1],[1,1,1,1]],[builds[2],[0,0,2,0,3]],[$('charter'),[0,0,1,1,1]]]){
+ const amounts=button.querySelector('small');
+ button.setAttribute('aria-label',button.firstChild.textContent+', '+amounts.textContent);
+ button.dataset.tip+=' Cost · '+amounts.textContent;
+ button.dataset.cost=cost.join(',');
+}
+function drawCosts(){
+ for(const button of document.querySelectorAll('[data-cost]')){
+  const amounts=button.querySelector('small');
+  amounts.replaceChildren();
+  button.dataset.cost.split(',').forEach((n,i)=>{
+   if(+n>1)amounts.append(n);
+   if(+n)amounts.append(resourceIcon(i));
+  });
+ }
+}
+const rail=$('controlRail'),railBody=$('railBody');
+function updateScrollEdges(){
+ railBody.classList.toggle('scrolled',railBody.scrollTop>2);
+ railBody.classList.toggle('atEnd',railBody.scrollHeight-railBody.clientHeight-railBody.scrollTop<2);
+}
+railBody.addEventListener('scroll',updateScrollEdges,{passive:true});
+const edgeObserver=new ResizeObserver(updateScrollEdges);
+edgeObserver.observe(railBody);
+for(const section of railBody.children)edgeObserver.observe(section);
+rail.addEventListener('pointermove',e=>{
+ if($('game').classList.contains('gpu-glass')||e.pointerType==='touch'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const b=rail.getBoundingClientRect();
+ rail.style.setProperty('--shine',Math.round(100*(e.clientX-b.left)/b.width)+'%');
+});
+function setHud(hidden){
+ soundMenu.open=false;
+ TideInspector.close();
+ $('game').classList.toggle('hud-hidden',hidden);
+ document.body.classList.toggle('hide-controls',hidden);
+ $('hudToggle').setAttribute('aria-expanded',String(!hidden));
+ $('hudText').textContent=hidden?'Show controls':'Hide controls';
+}
+$('hudToggle').onclick=()=>{
+ setHud(!$('game').classList.contains('hud-hidden'));
+ drawBoard(true);
+};
+document.addEventListener('keydown',e=>{
+ if(!state||cam.roam||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.key?.toLowerCase()!=='h')return;
+ if(e.target.closest?.('input,select,textarea,[contenteditable]')||document.querySelector('dialog[open]'))return;
+ e.preventDefault();
+ $('hudToggle').click();
+});
+builds.forEach(b=>b.onclick=()=>{
+ if(busy)return;
+ mode=mode===b.dataset.mode?null:b.dataset.mode;
+ render();
+ if(mode)focusMap();
+});
+function focusMap(){
+ TideInspector.close();
+ const map=$('board');
+ const rect=map.getBoundingClientRect();
+ if(rect.top<0||rect.bottom>window.innerHeight){
+  map.scrollIntoView?.({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ }
+}
+function cancelBuild(){
+ if(state?.phase==='build'&&mode&&!busy){mode=null;effect('piece_return');render()}
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!document.querySelector('dialog[open],#ti-panel:not([hidden])')&&!e.defaultPrevented)cancelBuild();
+});
+
+function showCrew(lobby){
+ $('seats').textContent=lobby?state.players.length+' / 4':'Goal · 10 points';
+ $('players').replaceChildren(...state.players.map((x,i)=>{
+  const row=node('div',null,'player'),dot=node('span',null,'dot');
+  const active=state.phase==='finished'?state.winner===x.id:!lobby&&state.turn===i;
+  dot.style.background=x.color;
+  row.setAttribute('aria-current',String(active));
+  row.append(dot,node('span',x.name+(x.id==='me'?' (you)':''),active?'active':''));
+  if(lobby){
+   if(!i)row.append(node('strong','Host'));
+  }else{
+   const stats=node('span',null,'stats');
+   stats.append(x.count+' goods · '+x.devCount+' cards · ',node(x.route?'b':'span','Route '+x.length),' · ',node(x.military?'b':'span','Knights '+x.army));
+   stats.dataset.tip='Goods in hand, development cards, longest continuous road and knights played.'+(x.route?' Holds longest route (+2).':'')+(x.military?' Holds largest army (+2).':'');
+   row.append(node('strong',x.points+' pts'),stats);
+  }
+  return row;
+ }));
+}
+function instructions(lobby,mine,host,status){
+ if(lobby)return host?'Share the room code with friends. Start when everyone has joined.':'Explore the island while you wait for the host.';
+ if(state.phase==='finished')return status+' Return to Rooms to start a new game.';
+ if(state.phase==='discard')return state.discard?'Choose '+state.discard+' goods to discard.':'Waiting for the other players to discard.';
+ if(!mine){
+  const next={found:'to found a settlement',foundTrail:'to place a road',free:'to place free roads',robber:'to move the robber',roll:'to roll the dice',build:'to finish building and trading'};
+  return 'Waiting for '+state.players[state.turn].name+' '+next[state.phase]+'.';
+ }
+ if(state.phase==='free')return 'Choose a connected road. Free roads left · '+state.free;
+ if(state.phase==='found')return 'Select a marked junction for your settlement. Select a tile to inspect production.';
+ if(state.phase==='foundTrail')return 'Select a road adjoining your new settlement.';
+ if(state.phase==='roll')return 'Roll the dice to produce goods on matching tiles.';
+ if(state.phase==='robber')return 'Drag the robber onto a new tile or choose its number. Escape cancels.';
+ if(mode)return 'Choose a highlighted '+({trail:'road',camp:'settlement',haven:'city'})[mode]+' location.';
+ return 'Build, trade, play a card or end your turn.';
+}
+function render(){
+ if(!state)return;
+ const {phase,players,board}=state, lobby=phase==='lobby', host=players[0].id==='me';
+ const p=players[state.turn],me=players.find(x=>x.id==='me'),mine=p.id==='me',build=mine&&phase==='build';
+ if(phase==='finished')clearTimeout(timer);
+ if($('game').classList.contains('hidden')){
+  document.body.classList.add('playing');
+  setHud(window.innerWidth<=700);
+  railBody.scrollTop=0;
+ }
+ $('entry').classList.add('hidden');$('game').classList.remove('hidden');$('game').dataset.phase=phase;
+ $('roomLabel').textContent='Room '+state.code;$('copyRoom').classList.remove('hidden');$('leave').classList.remove('hidden');
+ $('start').classList.toggle('hidden',!lobby||!host);$('start').disabled=players.length<2;
+ $('reroll').hidden=!lobby||!host;
+ $('islandLabel').textContent='Island '+board.variant;
+ TideInspector.update(state);
+ const scoreKey=state.code+'-'+board.variant;
+ if($('scores').dataset.map!==scoreKey){
+  $('scores').innerHTML=TideInspector.scores(board);
+  $('scores').dataset.map=scoreKey;
+ }
+ showCrew(lobby);
+ $('round').textContent=lobby?'Lobby':phase==='finished'?'Final standings':phase.startsWith('found')?'Settlement setup':'Round '+state.round;
+ const status=lobby?(players.length<2?'Waiting for players':host?'Ready to start':'Waiting for host'):
+  phase==='finished'?(state.winner==='me'?'You win!':players.find(x=>x.id===state.winner).name+' wins!'):
+  mine?'Your turn':p.name+'’s turn';
+ $('turnStatus').textContent=status;
+ updateRoamStatus();
+ $('roll').disabled=!(mine&&phase==='roll');
+ $('end').disabled=!build;
+ $('end').classList.toggle('primary',build);
+ $('roll').classList.toggle('primary',!build);
+ $('charter').disabled=!build||!state.remaining||!state.hand.slice(2).every(n=>n>=1);
+ $('pieces').textContent=state.remaining+' cards in deck';
+ if(!build)mode=mine?({found:'camp',foundTrail:'trail',free:'trail'})[phase]||null:null;
+ builds.forEach(b=>{
+  b.disabled=!build||!TidePlacement.canPlace(b.dataset.mode);
+  if(build&&b.disabled&&mode===b.dataset.mode)mode=null;
+  const chosen=mode===b.dataset.mode;
+  b.classList.toggle('chosen',chosen);b.setAttribute('aria-pressed',String(chosen));
+ });
+ $('notice').textContent=instructions(lobby,mine,host,status);
+ if(mode&&build){
+  const cancel=node('button','Cancel');
+  cancel.onclick=cancelBuild;$('notice').append(cancel);
+ }
+ $('handCount').textContent=me.count+(me.count===1?' good':' goods');
+ updateScrollEdges();
+ TideHand.sync(state);
+ TideDice.update(state);
+ TideDialogs.sync();
+ $('feed').replaceChildren(...state.feed.map(line=>node('div',line)));
+ drawBoard();
+}
+</script>
+<!-- include tide-light.js -->
+<!-- include tide-weather.js -->
+<!-- include tide-water.js -->
+<!-- include tide-camera.js -->
+<!-- include tide-scenery.js -->
+<!-- include tide-life.js -->
+<!-- include tide-inspector.js -->
+<!-- include tide-dialogs.js -->
+<!-- include tide-card-art.js -->
+<!-- include tide-hand.js -->
+<!-- include tide-placement.js -->
+<!-- include tide-dice.js -->
+<!-- include tide-fire.js -->
+<!-- include tide-players.js -->
+<!-- include tide-body.js -->
+<!-- include tide-renderer.js -->
+<script>
+drawCosts();
+const saved=localStorage.getItem('tideRoom');
+if(saved&&/^[A-F0-9]{6}$/.test(saved)){
+ code=saved;$('room').value=saved;refresh();
+}
+</script></body></html>

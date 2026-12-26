@@ -1,0 +1,36 @@
+# Tidebound
+
+A multiplayer island game for 2-4 players. Build settlements, trade resources and connect towns on a 3D board. Switch to Explore to walk through the same island as daylight and weather change.
+
+## Play locally
+
+Use Python 3.11+ and Node.js 24. No package installation is required for local play.
+
+~~~sh
+python scripts/build.py
+node scripts/play.mjs
+~~~
+
+Open [localhost:8788/catan](http://localhost:8788/catan) in desktop Chrome and enter the temporary password printed by the server. Create a room, then join with its code from another browser profile or a private window. Each player needs a separate cookie session.
+
+The development server listens on loopback and keeps rooms in memory. Stopping it clears the rooms. Set PORT to change the port or TIDEBOUND_PASSWORD to use your own local password. Rebuild and restart after source changes.
+
+## Explore
+
+Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and press Space to jump. Escape returns to the board. Walking is local to your browser. Use **Guide** for the board rules.
+
+## Tests
+
+Run `python scripts/check.py` to rebuild and run the core suites. For optional rendering tests, install the test dependencies and run either command below. The GPU option includes the Canvas tests and requires a compatible graphics adapter.
+
+~~~sh
+npm install --no-save --no-package-lock jsdom@31.3.0 @napi-rs/canvas@1.2.1 webgpu@0.6.2
+python scripts/check.py --frontend
+python scripts/check.py --gpu
+~~~
+
+## Host a game
+
+Build with Python as above and deploy only the generated dist directory to Cloudflare Pages in advanced mode. Bind a dedicated D1 database as GAME_DB and set two independent secrets, TIDEBOUND_PASSWORD for players and a long random SESSION_SIGNING_KEY for the server. The Worker initializes its tables. Keep both secrets outside the repository.
+
+The root redirects to /catan. The Worker serves the interface, API and audio under that path. The build inlines the modules referenced by src/tidebound.html and unpacks src/tidebound-audio.zip. Edit the files under src and rebuild to change the game.

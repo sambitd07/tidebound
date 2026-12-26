@@ -1,0 +1,41 @@
+#tradeDialog,#chooseDialog{overscroll-behavior:contain;padding:clamp(12px,4vw,22px)}
+#tradeDialog .err,#chooseDialog .err{margin-top:10px}
+.td-tabs{display:flex;gap:5px;padding:4px;border-radius:20px;background:#182c25;margin:15px 0}
+.td-tabs button{flex:1;border-color:transparent;background:none;color:var(--muted);box-shadow:none}
+.td-tabs button[aria-pressed=true],.td-target[aria-pressed=true]{background:#42553b;border-color:var(--gold);color:var(--accent)}
+#tradeInputs{grid-template-columns:minmax(0,1fr) repeat(2,auto);align-items:center;gap:0 clamp(5px,2vw,16px)}
+#tradeInputs h3:not(:first-child){text-align:center}
+#tradeInputs>.td-good{font-size:13px;text-transform:capitalize;flex-wrap:wrap;gap:4px}
+#tradeInputs small{color:var(--accent);font-size:12px}
+.td-help,#tradeDialog .td-help{font-size:13px;line-height:1.4;color:var(--muted)}
+.td-good,.td-line,.td-step,.td-pick,.td-preview,.td-target,#bank{display:flex;align-items:center;gap:6px}
+.td-good svg,.td-good> :first-child{width:21px;height:21px;flex:none}
+.td-good svg{display:block}
+.td-step{background:#182c25;border-radius:18px;gap:0;margin:4px 0;font-variant-numeric:tabular-nums}
+.td-step button{width:clamp(30px,8.5vw,38px);height:38px;font-size:18px;padding:0;touch-action:manipulation}
+.td-step output{text-align:center;width:clamp(21px,6vw,30px);font-weight:bold;color:var(--muted)}
+.td-step.td-filled{background:#68502b}
+.td-filled output{color:#fff1c7}
+.td-preview{justify-content:center;gap:14px;font-size:16px;background:#182c25;border:1px solid var(--line);padding:14px 5px;margin:16px 0 0;border-radius:16px;color:var(--accent)}
+#quantities:not(:empty){margin-top:14px}
+.td-pick{text-transform:capitalize;justify-content:space-between;padding:2px 0}
+.td-pick+.td-pick{border-top:1px solid var(--line)}
+.td-pick small{margin-left:auto;margin-right:8px;text-transform:none}
+.td-target{width:100%;border-left-width:4px;margin-top:6px;justify-content:space-between;overflow-wrap:anywhere;text-align:left;padding:11px 12px}
+.td-target small{flex:none}
+.td-target .td-good{text-transform:capitalize}
+.td-target[aria-pressed=true]::after{content:'Selected'}
+#cards button.primary{color:#241b0d}
+.td-card small{margin-left:7px}
+#cards .td-ready{border-color:var(--gold)}
+.td-line,#bank{flex-wrap:wrap;column-gap:10px;row-gap:4px}
+.td-line{font-size:13px;margin-top:5px}
+.td-line small{min-width:27px}
+#bank .td-good{gap:3px;font-variant-numeric:tabular-nums}
+#bank .td-good svg,#bank .td-good> :first-child,.td-line .td-good> :first-child,.td-line .td-good svg{width:16px;height:16px}
+@media(max-width:410px){
+  #tradeInputs>.td-good{font-size:12px}
+  #tradeInputs .td-good> :first-child{display:none}
+  #tradeInputs{column-gap:5px}
+  .td-preview{font-size:14px}
+}

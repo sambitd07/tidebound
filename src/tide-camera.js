@@ -1,0 +1,631 @@
+// Shared orthographic projection for the island mesh and interactive DOM layers.
+window.TideCamera = (() => {
+  const active = new WeakMap();
+  const clamp = (v,min,max) => Math.max(min, Math.min(max,v));
+  function create(board,onChange) {
+    active.get(board)?.dispose();
+    const controller = new AbortController(), touches = new Map();
+    const listen = (target,type,fn,opts) =>
+      target?.addEventListener?.(type,fn,{signal:controller.signal,...opts});
+    const cam = {
+      reset,resize,project,dispose,roam:null,enterRoam,exitRoam,jump,roamSpawn,canStand,worldChanged,
+      get moving() {return !!frame;}
+    };
+    active.set(board,cam);
+    const initial = {cursor:board.style.cursor,touchAction:board.style.touchAction,userSelect:board.style.userSelect};
+    const tabIndex = board.getAttribute('tabindex');
+    board.tabIndex = 0;
+    Object.assign(board.style,{cursor:'grab',touchAction:'none',userSelect:'none'});
+    let W = 1, H = 1, radius = 5.15, frame = 0, dragged = false;
+    // World-space focus keeps the inspected site stationary during orbit and resize.
+    let focusX, focusZ;
+    const doc = board.ownerDocument, game = doc?.getElementById('game');
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let automaticPitch = true, target, tween;
+    const edges = ['left','top','right','bottom'];
+    // Roaming has its own pose. Strategy focus, zoom and rotation stay untouched.
+    const held = new Set();
+    let heading, elevation, previousTick, locked = false, touchEntry = false, lockSerial = 0;
+    const eyeHeight = .165, walkSpeed = .17, runSpeed = .88;
+    const body = {x:0,z:0,ground:0,height:0,vertical:0,phase:0};
+    // Match the rendered 12-unit height atlas. Cache the solid columns lazily:
+    // most moves revisit the same texels, even at sprint speed.
+    const clearanceRadius=.068;
+    const footRing = Array.from({length:8},(_,i)=>[
+      clearanceRadius*Math.cos(i*Math.PI/4),clearanceRadius*Math.sin(i*Math.PI/4)
+    ]);
+    let resolution=512, cellSize=12/resolution, solids;
+    function surface(x,z) {
+      return typeof walkSurface==='function' ? walkSurface(x,z) : groundHeight(x,z);
+    }
+    function column(i,j) {
+      const index=j*resolution+i;
+      let top=solids[index];
+      if (!Number.isNaN(top)) return top;
+      const x=(i+.5)*cellSize-6, z=(j+.5)*cellSize-6;
+      top=typeof collisionHeight==='function' ? collisionHeight(x,z) : terrainHeight(x,z);
+      // Small plants and road rails don't stop a walker. Raised plinths,
+      // low boulders and solid scenery rise above the local walking surface.
+      if (top<groundHeight(x,z)+.078 || top<surface(x,z)+.065) top=-Infinity;
+      solids[index]=top;
+      return top;
+    }
+    function support(x,z,clearance) {
+      const floor=surface(x,z);
+      if (floor<=-.18) return -Infinity;
+      for (let i=0;i<footRing.length;i++) {
+        const deck=surface(x+footRing[i][0],z+footRing[i][1]);
+        if (deck<=-.18 || Math.abs(deck-floor)>=.11) return -Infinity;
+      }
+      if (!solids) solids=new Float32Array(resolution*resolution).fill(NaN);
+      // Test each relief cell touching the player's disk, including thin posts
+      // which can pass between the radial probes used for steep ground.
+      const r=clearanceRadius, size=cellSize;
+      const left=Math.max(0,Math.floor((x+6-r)/size));
+      const right=Math.min(resolution-1,Math.floor((x+6+r)/size));
+      const first=Math.max(0,Math.floor((z+6-r)/size));
+      const last=Math.min(resolution-1,Math.floor((z+6+r)/size));
+      let top=floor;
+      for (let j=first;j<=last;j++) {
+        const dz=Math.max(0,Math.abs((j+.5)*size-6-z)-size*.5);
+        for (let i=left;i<=right;i++) {
+          const dx=Math.max(0,Math.abs((i+.5)*size-6-x)-size*.5);
+          if (dx*dx+dz*dz>r*r) continue;
+          const obstacle=column(i,j);
+          if (obstacle>clearance) return -Infinity;
+          if (obstacle>top) top=obstacle;
+        }
+      }
+      return top;
+    }
+    function spaceForPlayer(x,z,people,allowExit=false) {
+      for (let i=0;i<people.length;i++) {
+        const p=people[i], dist2=(p[0]-x)**2+(p[2]-z)**2;
+        if (dist2>=(p[3]+.08)**2) continue;
+        // A route can change while standing still. Allow a step out of an
+        // overlap, without allowing movement through the other player.
+        if (!allowExit || dist2<=(p[0]-body.x)**2+(p[2]-body.z)**2) return false;
+      }
+      return true;
+    }
+    function landingSurface(x,z,people) {
+      if (!spaceForPlayer(x,z,people,true)) return -Infinity;
+      // The step allowance only applies when planted. Rising feet must
+      // actually clear a ledge before moving over its edge.
+      return support(x,z,body.feet+(body.grounded?.017:0));
+    }
+    function worldChanged(size=512) {
+      if (size!==resolution) {
+        resolution=size;
+        cellSize=12/size;
+        solids=null;
+      } else solids?.fill(NaN);
+      if (!cam.roam) return;
+      const people=nearbyPeople();
+      const floor=support(body.x,body.z,body.feet+.017);
+      if (floor!==-Infinity && spaceForPlayer(body.x,body.z,people)) {
+        body.ground=floor;
+        if (body.grounded || body.feet<floor) body.height=body.feet=floor;
+        pose();
+        return;
+      }
+      // A live build or robber move can occupy the player's current position.
+      // Find the nearest clear patch while preserving the direction of view.
+      for (let distance=.025;distance<1;distance+=.025) {
+        const count=Math.ceil(2*Math.PI*distance/.035);
+        for (let n=0;n<count;n++) {
+          const angle=heading+2*Math.PI*n/count;
+          const x=body.x-Math.sin(angle)*distance,z=body.z+Math.cos(angle)*distance;
+          if (!canStand(x,z) || !spaceForPlayer(x,z,people)) continue;
+          const y=surface(x,z);
+          Object.assign(body,{x,z,feet:y,ground:y,height:y,lift:0,grounded:true,landing:0});
+          stopWalking();
+          return;
+        }
+      }
+      exitRoam();
+    }
+    function canStand(x,z) {return support(x,z,-Infinity)>-Infinity;}
+    function roamSpawn() {
+      // Stable across board rotations so the islanders can gather near the trail.
+      for (const radius of [1.36,1.08,1.8,.65,2.3]) {
+        for (let i=0;i<44;i++) {
+          const a = (i%2 ? -1 : 1)*.15*Math.ceil(i/2);
+          const s=Math.sin(a), c=Math.cos(a), x=-s*radius, z=c*radius;
+          if ([0,.075,.15,.22,.28].every(t=>canStand(x+s*t,z-c*t))) {
+            return {x,z,heading:a};
+          }
+        }
+      }
+      // If all of the preferred approaches are occupied by structures,
+      // seek open ground across the island instead of spawning inside one.
+      for (let radius=0;radius<4;radius+=.14) {
+        const count=Math.max(1,Math.ceil(2*Math.PI*radius/.14));
+        for (let i=0;i<count;i++) {
+          const a=2*Math.PI*i/count, x=-Math.sin(a)*radius, z=Math.cos(a)*radius;
+          if (canStand(x,z)) return {x,z,heading:a};
+        }
+      }
+      return null;
+    }
+    function nearbyPeople() {
+      return typeof tidePlayerShadows==='function' ? tidePlayerShadows() : [];
+    }
+    function stopWalking() {
+      Object.assign(body,{vx:0,vz:0,gait:0,sprint:0,vertical:0,moveForward:0,moveRight:0});
+      if (cam.roam) pose();
+    }
+    function pose() {
+      const s = Math.sin(heading), c = Math.cos(heading);
+      const v = Math.sin(elevation), h = Math.cos(elevation);
+      const {x,z,ground,height,phase,gait,sprint,moveForward,moveRight}=body;
+      const motion = reduceMotion?.matches ? 0 : gait;
+      // Right heel lands at pi/2, left at 3pi/2. The head dips as each foot
+      // plants and shifts sideways toward that leg during the stance.
+      const sway = -Math.cos(phase)*motion*(.0035+.0007*sprint);
+      const bob = (Math.cos(2*phase)-.16*Math.cos(4*phase))*motion*(.0029+.0011*sprint);
+      const fov = Math.PI/5 + (reduceMotion?.matches ? 0 : sprint*.026);
+      cam.roam = {
+        base:[x,body.feet,z],grounded:body.grounded,jumpHeight:Math.max(0,body.feet-ground),
+        verticalSpeed:body.lift,landing:body.landing,eye:[x+c*sway,height+eyeHeight+bob,z+s*sway],
+        right:[c,0,s],up:[-s*v,h,c*v],forward:[s*h,v,-c*h],
+        tanHalfFov:Math.tan(fov),aspect:W/H,heading,pitch:elevation,
+        gait,sprint,stridePhase:phase,moveForward,moveRight
+      };
+    }
+    function look(dx,dy) {
+      heading = (heading+dx)%(2*Math.PI);
+      elevation = clamp(elevation+dy,-1.42,1.42);
+      // Accumulate high-rate mouse input. Build one pose at display cadence.
+      requestDraw();
+    }
+    function clearInput() {
+      held.clear();
+      stopWalking();
+      previousTick = null;
+      for (const id of touches.keys()) {
+        if (board.hasPointerCapture(id)) board.releasePointerCapture(id);
+      }
+      touches.clear();
+      board.style.cursor = cam.roam ? 'crosshair' : 'grab';
+    }
+    function notifyRoam() {
+      game?.classList.toggle('roaming',!!cam.roam);
+      game?.dispatchEvent(new Event('roamchange'));
+      requestDraw();
+    }
+    function lockFailed() {
+      if (!cam.roam || touchEntry || locked) return;
+      exitRoam();
+      game?.dispatchEvent(new Event('roamlockerror'));
+    }
+    function jump() {
+      if (!cam.roam || !body.grounded) return;
+      body.grounded=false;
+      body.lift=1.17;
+      body.landing=0;
+      pose();
+      requestDraw();
+    }
+    function enterRoam(input) {
+      if (cam.roam) return;
+      touchEntry=input==='touch';
+      const spawn=roamSpawn();
+      if (!spawn) return;
+      heading = spawn.heading;
+      elevation = -.115;
+      const floor = surface(spawn.x,spawn.z);
+      Object.assign(body,{x:spawn.x,z:spawn.z,ground:floor,height:floor,phase:0,
+        feet:floor,lift:0,grounded:true,landing:0});
+      clearInput();
+      pose();
+      board.style.cursor = 'crosshair';
+      tween = null;
+      notifyRoam();
+      board.focus({preventScroll:true});
+      if (!touchEntry) {
+        const current=++lockSerial;
+        try {
+          board.requestPointerLock()?.catch(()=>{if (lockSerial===current) lockFailed();});
+        } catch {lockFailed();}
+      }
+    }
+    function exitRoam() {
+      if (!cam.roam) return;
+      lockSerial++;
+      cam.roam = null;
+      locked = false;
+      if (doc?.pointerLockElement===board) doc.exitPointerLock();
+      clearInput();
+      notifyRoam();
+      target = cam.viewport = measure();
+      update(false);
+    }
+    const activeKeys = /^(Key[WASD]|ShiftLeft|ShiftRight|Arrow(Left|Right|Up|Down))$/;
+    function keyCode(e) {
+      if (e.code) return e.code;
+      if (e.key===' ') return 'Space';
+      if (e.key==='Shift') return 'ShiftLeft';
+      return /^[wasd]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
+    }
+    function roamKey(e) {
+      if (!cam.roam || e.altKey || e.ctrlKey || e.metaKey ||
+          e.target?.closest?.('input,select,textarea,[contenteditable]') || doc?.querySelector('dialog[open]')) return;
+      const code = keyCode(e);
+      if (code==='Escape') exitRoam();
+      else if (code==='Space' && !e.target?.closest?.('button,summary')) {
+        if (!e.repeat && !held.has(code)) jump();
+        held.add(code);
+      } else if (activeKeys.test(code) && !e.target?.closest?.('summary')) {
+        held.add(code);
+        requestDraw();
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    function walkTick(now) {
+      const dt = previousTick===null ? 1/60 : clamp((now-previousTick)*.001,0,.075);
+      previousTick = now;
+      const axis = (a,b)=>Number(held.has(a))-Number(held.has(b));
+      const yaw = axis('ArrowRight','ArrowLeft'), pitch = axis('ArrowUp','ArrowDown');
+      if (yaw || pitch) look(2*dt*yaw,1.6*dt*pitch);
+      let forward = axis('KeyW','KeyS'), side = axis('KeyD','KeyA');
+      for (const p of touches.values()) if (p.moveStick) {
+        forward += (p.originY-p.y)/46;
+        side += (p.x-p.originX)/46;
+      }
+      if (!forward && !side && !body.vx && !body.vz && !body.gait && !body.sprint &&
+          body.grounded && !body.landing && Math.abs(body.height-body.ground)<=.00004 &&
+          Math.abs(body.vertical)<=.001) {
+        if (!yaw && !pitch) previousTick=null;
+        pose();
+        return;
+      }
+      const sprint = held.has('ShiftLeft') || held.has('ShiftRight');
+      const speed = (sprint ? runSpeed : walkSpeed)/Math.max(1,Math.hypot(forward,side));
+      const s=Math.sin(heading), c=Math.cos(heading);
+      const people = nearbyPeople();
+      // World-space velocity preserves momentum through a turn in midair.
+      const goalX=(s*forward+c*side)*speed, goalZ=(s*side-c*forward)*speed;
+      function ease(value,goal,rate) {
+        const next=goal+(value-goal)*Math.exp(-rate*dt);
+        return Math.abs(next-goal)<.001 ? goal : next;
+      }
+      function drive(value,goal) {
+        return ease(value,goal,value*goal<=0 && value!==0 ? 36 : 16);
+      }
+      const ox=body.x, oz=body.z;
+      const steps=Math.max(1,Math.ceil(dt*120-1e-7)), h=dt/steps;
+      body.landing=Math.max(0,body.landing-dt/.17);
+      const priorX=body.vx, priorZ=body.vz;
+      if (body.grounded) {
+        body.vx=drive(priorX,goalX);
+        body.vz=drive(priorZ,goalZ);
+      } else if (forward || side) {
+        // Air steering is bounded, so a turn cannot erase the takeoff impulse.
+        const ax=goalX-priorX, az=goalZ-priorZ;
+        const steering=Math.min(1,dt*1.45/Math.max(.001,Math.hypot(ax,az)));
+        body.vx+=ax*steering;
+        body.vz+=az*steering;
+      }
+      const dx=h*(priorX+body.vx)/2,dz=h*(priorZ+body.vz)/2;
+      // Resolve the footprint in short segments, sliding along tall obstacles
+      // and allowing a vault only when the soles clear the entire obstacle.
+      for (let i=0;i<steps;i++) {
+        if (!body.grounded) {
+          body.feet+=h*(body.lift-1.8*h);
+          body.lift-=3.6*h;
+        }
+        // The accepted footprint already includes the ground height.
+        // Reuse it for landing instead of traversing all nine samples twice.
+        if (dx || dz) {
+          const x=body.x+dx,z=body.z+dz;
+          let floor=landingSurface(x,z,people);
+          if (floor!==-Infinity) {body.x=x;body.z=z;}
+          else if (dx && dz) {
+            floor=landingSurface(x,body.z,people);
+            if (floor!==-Infinity) {body.x=x;body.vz=0;}
+            else {
+              floor=landingSurface(body.x,z,people);
+              if (floor!==-Infinity) {body.z=z;body.vx=0;}
+            }
+          }
+          if (floor!==-Infinity) body.ground=floor;
+          else body.vx=body.vz=0;
+        } else if (!i && !body.grounded) {
+          // A standing jump may span a scene update (for example a new road).
+          const floor=support(body.x,body.z,Infinity);
+          if (floor!==-Infinity) body.ground=floor;
+        }
+        if (body.grounded && body.feet>body.ground+.025) body.grounded=false;
+        if (body.grounded || (body.lift<=0 && body.feet<=body.ground+1e-7)) {
+          if (!body.grounded) {
+            body.landing=clamp(-body.lift/1.17,0,1);
+            body.vertical=reduceMotion?.matches ? 0 : -.58*body.landing;
+            body.height=body.ground;
+          }
+          body.feet=body.ground;
+          body.lift=0;
+          body.grounded=true;
+        }
+      }
+      const mx=body.x-ox,mz=body.z-oz,distance=Math.hypot(mx,mz);
+      const actual=dt ? distance/dt : 0;
+      const runFraction=clamp((actual-walkSpeed)/(runSpeed-walkSpeed),0,1);
+      body.gait=ease(body.gait,body.grounded?clamp(actual/walkSpeed,0,1):0,20);
+      body.sprint=ease(body.sprint,runFraction,11);
+      if (distance>1e-7) {
+        body.moveForward=(s*mx-c*mz)/distance;
+        body.moveRight=(c*mx+s*mz)/distance;
+        if (body.grounded) body.phase=(body.phase+distance*2*Math.PI/(.172+.308*runFraction))%(2*Math.PI);
+      } else if (!body.gait) body.moveForward=body.moveRight=0;
+      if (!body.grounded) {
+        body.height=body.feet;
+        body.vertical=0;
+      } else {
+        // Critically damp the eye on uneven ground and compress briefly on impact.
+        const lag=body.height-body.ground, omega=36, decay=Math.exp(-omega*dt);
+        const impulse=body.vertical+omega*lag;
+        body.height=body.ground+clamp((lag+impulse*dt)*decay,-.017,.017);
+        body.vertical=(body.vertical-omega*impulse*dt)*decay;
+      }
+      pose();
+      if (forward || side || body.gait || body.sprint || body.vx || body.vz ||
+          !body.grounded || body.landing || Math.abs(body.height-body.ground)>.00004 ||
+          Math.abs(body.vertical)>.001) requestDraw();
+      else if (!yaw && !pitch) previousTick=null;
+    }
+    function moveRoam(e,p,next) {
+      const dx = next.x-p.x, dy = next.y-p.y;
+      if (!dragged && Math.hypot(dx,dy)<3) return;
+      dragged = true;
+      if (!p.moveStick) {
+        const gain = .006;
+        look(dx*gain,-dy*gain);
+      } else requestDraw();
+      Object.assign(p,next);
+    }
+    listen(window,'keydown',roamKey,{capture:true});
+    listen(window,'keyup',e=>held.delete(keyCode(e)),{capture:true});
+    listen(doc,'focusin',e=>{
+      if (cam.roam && e.target!==board) clearInput();
+    });
+    listen(doc,'visibilitychange',()=>{if (doc.hidden) clearInput();});
+    listen(doc,'pointerlockerror',lockFailed);
+    listen(doc,'pointerlockchange',()=>{
+      if (doc.pointerLockElement===board) {
+        if (!cam.roam || touchEntry) doc.exitPointerLock();
+        else locked = true;
+      } else if (locked) exitRoam();
+    });
+    listen(doc,'mousemove',e=>{
+      if (locked && cam.roam) look(e.movementX*.0023,-e.movementY*.0023);
+    });
+
+    function measure() {
+      const area = {left:0,top:0,right:W,bottom:H};
+      if (!game || game.classList.contains('hud-hidden')) return area;
+      const bounds = board.getBoundingClientRect();
+      const x = bounds.left+board.clientLeft, y = bounds.top+board.clientTop;
+      const header = doc.querySelector('header')?.getBoundingClientRect();
+      const rail = doc.querySelector('#game .side')?.getBoundingClientRect();
+      const hand = doc.querySelector('#game .handPanel')?.getBoundingClientRect();
+      if (header?.height && header.bottom>y) area.top = header.bottom-y+6;
+      if (rail?.width && rail.left<x+W) area.right = rail.left-x-6;
+      if (hand?.height && hand.top<y+H) {
+        // The artwork rises 16% above each untransformed hit box. Ignore hover/deal motion.
+        const card = doc.querySelector('#hand .th-card')?.getBoundingClientRect();
+        area.bottom = (card?.height ? card.top-card.height*.16 : hand.top)-y-6;
+      }
+      // Tiny devices may open a temporary panel over most of the board.
+      // Keep the island usable behind it instead of fitting to an empty region.
+      if (area.right<180) area.right = W;
+      if (area.bottom-area.top<150) {area.top=0; area.bottom=H;}
+      return area;
+    }
+    function requestDraw() {
+      if (!frame) frame = requestAnimationFrame(redraw);
+    }
+    function redraw(now) {
+      frame = 0;
+      if (cam.roam) walkTick(now);
+      if (tween) {
+        const t = clamp((now-tween.start)/240,0,1);
+        const eased = t*t*(3-2*t);
+        const next = {};
+        for (const edge of edges) next[edge] = tween.from[edge]+(target[edge]-tween.from[edge])*eased;
+        cam.viewport = next;
+        if (t<1) requestDraw();
+        else tween = null;
+        update(false);
+      }
+      onChange(now);
+    }
+    function reset(redraw = true) {
+      exitRoam();
+      automaticPitch = true;
+      Object.assign(cam,{yaw:0,pitch:.87,zoom:1});
+      focusX = focusZ = 0;
+      update(redraw);
+    }
+    function resize(w,h,data) {
+      if (!(w>0 && h>0)) return;
+      const resized = w!==W || h!==H;
+      W = w; H = h;
+      if (cam.roam) {
+        if (resized) cam.roam.aspect=W/H;
+        return;
+      }
+      if (data?.vertices?.length) radius = .78 + Math.max(...data.vertices.map(v=>Math.hypot(v.x,v.y)));
+      const next = measure();
+      if (!target || resized || reduceMotion?.matches) {
+        target = cam.viewport = next;
+        tween = null;
+      } else if (edges.some(edge=>Math.abs(target[edge]-next[edge])>.5)) {
+        target = next;
+        tween = {from:cam.viewport,start:performance.now()};
+        requestDraw();
+      }
+      update(false);
+    }
+    function update(redraw = true) {
+      const view = cam.viewport ?? {left:0,top:0,right:W,bottom:H};
+      const width = Math.max(1,view.right-view.left-48);
+      const height = Math.max(1,view.bottom-view.top-28);
+      // Shallow the initial view on wide windows, preserving manual tilt across HUD changes.
+      if (automaticPitch) cam.pitch = Math.asin(clamp(height/width,.63,.81));
+      const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), tilt = Math.sin(cam.pitch);
+      const scale = cam.zoom*Math.min(width,height/tilt)/(2*radius);
+      cam.sx = W / (2*scale);
+      cam.sy = H / (2*scale);
+      cam.panX = -(c*focusX+s*focusZ) + (view.left+view.right-W)/(2*scale);
+      cam.panY = (c*focusZ-s*focusX)*tilt - (view.top+view.bottom-H)/(2*scale);
+      if (redraw) requestDraw();
+    }
+    function project(x,z,y = 0) {
+      const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw);
+      return [
+        50+50*(c*x+s*z+cam.panX)/cam.sx,
+        50-50*(y*Math.cos(cam.pitch)-(c*z-s*x)*Math.sin(cam.pitch)+cam.panY)/cam.sy
+      ];
+    }
+    function ground(x,y) {
+      const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw);
+      const a = (2*x/W-1)*cam.sx-cam.panX;
+      const b = ((2*y/H-1)*cam.sy+cam.panY)/Math.sin(cam.pitch);
+      return [a*c-b*s,a*s+b*c];
+    }
+    function orbit(yaw,pitch = 0) {
+      if (pitch) automaticPitch = false;
+      cam.yaw = (cam.yaw+yaw)%(2*Math.PI);
+      cam.pitch = clamp(cam.pitch+pitch,.52,1.49);
+      update();
+    }
+    function zoom(ratio) {
+      cam.zoom = clamp(cam.zoom*ratio,.72,3.75);
+      update();
+    }
+    // Hold the same ground point underneath the cursor or moving pinch midpoint.
+    function transform(x,y,dx,dy,ratio = 1,angle = 0) {
+      const [ax,az] = ground(x,y);
+      zoom(ratio);
+      orbit(angle);
+      const [bx,bz] = ground(x+dx,y+dy);
+      focusX += ax-bx; focusZ += az-bz;
+      const limit = Math.max(1,Math.hypot(focusX,focusZ)/radius);
+      focusX /= limit; focusZ /= limit;
+      update();
+    }
+    const draggingRobber = () => typeof TidePlacement!=='undefined' && TidePlacement.dragPose?.();
+    const excluded = e => draggingRobber() || e.target.closest('.tb-robber-handle,.boardTop,#ti-panel,input,select,textarea,a,[contenteditable]');
+    function point(e) {
+      const rect = board.getBoundingClientRect();
+      return {x:e.clientX-rect.left-board.clientLeft,y:e.clientY-rect.top-board.clientTop};
+    }
+    function down(e) {
+      if (excluded(e) || e.button>2) return;
+      if (!touches.size) dragged = false;
+      if (cam.roam) {
+        if (!touchEntry || e.pointerType!=='touch' || e.button!==0) return;
+        const {x,y}=point(e);
+        const moveStick = e.pointerType==='touch' && x<W/2;
+        touches.set(e.pointerId,{x,y,originX:x,originY:y,moveStick});
+        try { board.setPointerCapture(e.pointerId); } catch { /* window listeners remain active */ }
+        board.focus({preventScroll:true});
+        return;
+      }
+      touches.set(e.pointerId,{...point(e),pan:e.button!==0 || e.shiftKey});
+      if (touches.size>1) dragged = true;
+      if (!e.target.closest('button')) board.focus({preventScroll:true});
+      if (e.button!==0) e.preventDefault();
+    }
+    function up(e) {
+      if (cam.roam && e.type==='pointercancel' && touches.get(e.pointerId)?.moveStick) stopWalking();
+      if (touches.delete(e.pointerId) && !touches.size && !cam.roam) board.style.cursor = 'grab';
+    }
+    function move(e) {
+      const p = touches.get(e.pointerId);
+      if (!p || draggingRobber()) return;
+      if (!e.buttons && e.pointerType==='mouse') return up(e);
+      const next = point(e), dx = next.x-p.x, dy = next.y-p.y;
+      if (cam.roam) return moveRoam(e,p,next);
+      if (!dragged && Math.hypot(dx,dy)<(e.pointerType==='touch'?7:4)) return;
+      dragged = true;
+      board.style.cursor = 'grabbing';
+      // Preserve native marker clicks by deferring pointer capture until a drag begins.
+      if (board.isConnected && !board.hasPointerCapture(e.pointerId)) {
+        try { board.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
+      }
+      if (touches.size===2) {
+        const q = [...touches.values()].find(other=>other!==p);
+        const x = p.x-q.x, y = p.y-q.y;
+        const before = Math.hypot(x,y), after = Math.hypot(x+dx,y+dy);
+        const stable = Math.min(before,after)>14;
+        const angle = Math.atan2(y*dx-x*dy,x*(x+dx)+y*(y+dy));
+        transform((p.x+q.x)/2,(p.y+q.y)/2,dx/2,dy/2,stable?after/before:1,stable?angle:0);
+      } else if (touches.size===1) {
+        if (p.pan || e.shiftKey) transform(p.x,p.y,dx,dy);
+        else orbit(dx*Math.PI/Math.max(W,360),dy*1.65/Math.max(H,300));
+      }
+      Object.assign(p,next);
+    }
+    const turn = Math.PI/6;
+    const controls = {
+      rotateL:()=>orbit(-turn),rotateR:()=>orbit(turn),
+      zoomIn:()=>zoom(1.24),zoomOut:()=>zoom(1/1.24),resetView:()=>reset()
+    };
+    for (const [id,fn] of Object.entries(controls)) listen(doc?.getElementById(id) ?? board.querySelector('#'+id),'click',fn);
+    listen(board,'keydown',e=>{
+      if (cam.roam || e.ctrlKey || e.metaKey || e.altKey || e.target!==board) return;
+      const arrow = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];
+      if (arrow) {
+        const [x,y] = arrow;
+        if (e.shiftKey) transform(W/2,H/2,x*36,-y*36);
+        else orbit(x*turn/3,y*.08);
+      } else if (e.key==='Home' || e.key==='0') reset();
+      else if (e.key==='+' || e.key==='=') controls.zoomIn();
+      else if (e.key==='-' || e.key==='_') controls.zoomOut();
+      else return;
+      e.preventDefault();
+    });
+    listen(board,'wheel',e=>{
+      if (excluded(e) || !e.deltaY) return;
+      e.preventDefault();
+      if (cam.roam) return;
+      const p = point(e), unit = e.deltaMode===1?16:e.deltaMode===2?H:1;
+      transform(p.x,p.y,0,0,Math.exp(clamp(-e.deltaY*unit*.0017,-.5,.5)));
+    },{passive:false});
+    listen(board,'pointerdown',down,{capture:true});
+    listen(window,'pointermove',move,{capture:true});
+    listen(window,'pointerup',up,{capture:true});
+    listen(window,'pointercancel',up,{capture:true});
+    listen(window,'blur',()=>{
+      if (cam.roam) return clearInput();
+      if (touches.size) dragged = true;
+      touches.clear();
+      board.style.cursor = 'grab';
+    });
+    listen(board,'contextmenu',e=>{ if (!excluded(e)) e.preventDefault(); });
+    listen(board,'click',e=>{
+      if (cam.roam || (dragged && e.detail && !excluded(e))) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+    },{capture:true});
+    function dispose() {
+      exitRoam();
+      controller.abort();
+      touches.clear();
+      if (frame) cancelAnimationFrame(frame);
+      frame=0;
+      Object.assign(board.style,initial);
+      if (tabIndex===null) board.removeAttribute('tabindex');
+      else board.setAttribute('tabindex',tabIndex);
+      active.delete(board);
+    }
+    reset(false);
+    resize(board.clientWidth,board.clientHeight);
+    return cam;
+  }
+  return {create};
+})();

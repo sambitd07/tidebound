@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#182c25">
+<title>Tidebound | Private game</title>
+<style>
+:root{color-scheme:dark;background:#182c25;color:#e8dcc7;font:16px/1.5 'Adobe Caslon Pro','Libre Caslon Text',Georgia,serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(ellipse at 24% 32%,#394931,transparent 68%),#182c25}
+main{width:min(100%,410px);text-align:center}
+form{overflow:hidden;background:linear-gradient(#334830,#28392d);border:1px solid #8b9d83;border-radius:24px;box-shadow:0 18px 54px #101b1270}
+.chart{display:block;width:100%;height:auto}
+h1{font:400 clamp(36px,10vw,52px)/1.12 'Adobe Caslon Pro','Libre Caslon Text',Georgia,serif;color:#e3be7d;letter-spacing:.045em;margin:0}
+p{color:#b9c6ad;margin:8px 0 0}
+.fields{padding:28px clamp(20px,7vw,38px) 36px;text-align:left}
+label{font-size:16px;font-weight:600}
+input,button{display:block;width:100%;padding:12px;border:1px solid #8b9d83;border-radius:16px;font:inherit}
+input{margin:7px 0 16px;background:#182c25;color:inherit}
+button{background:linear-gradient(#e3be7d,#c08e3a);border-color:#e3be7d;color:#182c25;font-weight:700;cursor:pointer}
+button:hover{filter:brightness(1.08)}
+:focus-visible{outline:2px solid #e3be7d;outline-offset:3px}
+[role=alert] p{color:#e8b298;font-size:16px;margin-top:14px}
+@media(max-height:540px){.chart{display:none}h1{margin-top:24px}.fields{padding-block:18px 24px}}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;opacity:.025;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='152' height='152'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%238b9d83' filter='url(%23g)' d='M0 0h152v152H0z'/%3E%3C/svg%3E")}
+@media(prefers-reduced-motion:no-preference){
+  button{transition:filter .35s ease,color .35s ease}
+  .chart>circle{animation:sunlight 6s ease-in-out infinite alternate}
+  @keyframes sunlight{from{opacity:.45}to{opacity:1}}
+}
+</style>
+</head>
+<body>
+<main>
+<form action="/catan" method="post">
+<svg class="chart" viewBox="0 0 408 138" fill="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="haze"><stop stop-color="#e3be7d" stop-opacity=".24"/><stop offset="1" stop-color="#e3be7d" stop-opacity="0"/></radialGradient>
+    <path id="coast" d="M-15 27Q34 9 53 37T93 56Q156 48 122 82T43 101T-15 129"/>
+    <g id="contours" stroke="#8b9d83" opacity=".32" stroke-width=".85">
+      <use href="#coast"/><use href="#coast" x="-14" y="3"/><use href="#coast" x="-28" y="5"/><use href="#coast" x="-42" y="7"/><use href="#coast" x="-56" y="9"/><use href="#coast" x="-70" y="11"/>
+    </g>
+  </defs>
+  <use href="#contours"/><use href="#contours" transform="translate(408 141) rotate(180)"/>
+  <circle cx="204" cy="73" r="84" fill="url(#haze)"/>
+  <g transform="translate(161 30) scale(1.79)" fill="none" stroke="#e3be7d" stroke-width=".8">
+    <circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="20" stroke-dasharray=".55 2.59"/>
+    <path d="M24 1 28 20 47 24 28 28 24 47 20 28 1 24 20 20Z"/>
+    <path fill="#e3be7d" d="M24 1 24 24 20 20ZM47 24 24 24 28 20ZM24 47 24 24 28 28ZM1 24 24 24 20 28Z"/>
+  </g>
+</svg>
+<h1>Tidebound</h1>
+<p>Private island trading game</p>
+<div class="fields">
+<label for="password">Game password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required autofocus>
+<button type="submit">Enter the game</button>
+<div role="alert">__ERROR__</div>
+</div>
+</form>
+</main>
+</body>
+</html>

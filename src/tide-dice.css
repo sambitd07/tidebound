@@ -1,0 +1,46 @@
+#dice {--edge:32px;flex:none;gap:7px;perspective:none;font-variant-numeric:tabular-nums}
+#dice .tb-die {
+  --glaze:linear-gradient(145deg,#e8dcc7,#d4b895 80%,#d6b580);
+  width:var(--edge);height:var(--edge);perspective:230px;position:relative;
+}
+#dice .tb-die:nth-child(2) {--glaze:linear-gradient(145deg,#c9d8b5,#92ad7d 80%,#72835a)}
+.tb-die::before {
+  content:"";position:absolute;inset:70% 4% -7%;border-radius:50%;
+  box-shadow:0 2px 5px #101d15c9;background:#101d1580;
+}
+.tb-cube {
+  display:block;position:absolute;inset:0;transform-style:preserve-3d;
+  transform:translateZ(calc(var(--edge) / -2));
+}
+.tb-cube > span {
+  position:absolute;inset:0;box-sizing:border-box;border-radius:20%;
+  box-shadow:inset 0 1px 1px #fff9,inset 0 -2px 1px #38291347;
+  background:var(--glaze);padding:15%;
+  display:grid;grid-template:repeat(3,1fr) / repeat(3,1fr);gap:10%;
+  backface-visibility:hidden;
+  transform:var(--side,rotateY(0deg)) translateZ(calc(var(--edge) / 2));
+}
+.tb-cube > span:nth-child(2) {--side:rotateY(90deg)}
+.tb-cube > span:nth-child(3) {--side:rotateX(90deg)}
+.tb-cube > span:nth-child(4) {--side:rotateY(180deg)}
+.tb-cube > span:nth-child(5) {--side:rotateY(-90deg)}
+.tb-cube > span:nth-child(6) {--side:rotateX(-90deg)}
+.tb-cube i {background:#242e22;border-radius:50%;box-shadow:inset 0 1px 2px #142114,0 1px 0 #fff7}
+#dice strong {color:var(--ink);text-align:center;font:24px var(--serif);min-width:1.1em}
+#diceStage {position:absolute;inset:0;pointer-events:none;z-index:4}
+#transcript {margin-top:6px;padding-left:14px}
+#transcript > div {position:relative;line-height:1.4;border:0;padding:4px 4px 4px 0}
+#transcript > div::before {content:"";position:absolute;left:-11px;top:0;bottom:0;border-left:1px solid var(--line)}
+#transcript > div:first-child::before {top:13px}
+#transcript > div:last-child::before {bottom:calc(100% - 13px)}
+#transcript > div::after {content:"";position:absolute;top:11px;left:-13px;width:5px;height:5px;border-radius:50%;background:var(--muted)}
+#transcript > div:last-child {color:var(--ink);font-weight:600}
+#transcript > div:last-child::after {background:var(--accent);box-shadow:0 0 0 2px #e3be7d33}
+#lastTurn {border-top:1px solid var(--line);margin-top:7px;padding-top:6px}
+#lastTurn summary {color:var(--muted);padding:3px 0}
+#lastTurn summary:hover,#lastTurn[open] summary {color:var(--accent)}
+#turnPhase {flex:none}
+@media(max-width:680px) {
+  #dice {--edge:26px;gap:5px}
+  #dice strong {font-size:21px}
+}

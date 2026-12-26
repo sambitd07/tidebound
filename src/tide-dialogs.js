@@ -1,0 +1,299 @@
+;const TideDialogs = (() => {
+  const mine = () => state.players[state.turn]?.id === 'me';
+  const canTrade = () => mine() && state.phase === 'build';
+  const canPlay = card => mine() && ['roll','build'].includes(state.phase) && !state.played &&
+    card !== 'Point' && state.cards.includes(card) && (card !== 'Invention' || state.stock.some(Boolean));
+  const sum = xs => xs.reduce((a,b) => a+b, 0);
+  const empty = () => G.map(() => 0);
+  const choice = $('chooseDialog'), trade = $('tradeDialog');
+  const confirm = $('confirmChoice'), quantities = $('quantities');
+  const partner = $('partner'), giveMarket = $('giveMarket'), wantMarket = $('wantMarket');
+  const offer = $('offer'), market = $('market'), grid = $('tradeInputs');
+  let promptKey, panelKey, refresh, session = 0;
+
+  function button(label, fn, cls) {
+    const b = node('button', label, cls);
+    b.type = 'button';
+    b.onclick = fn;
+    return b;
+  }
+  function good(i, text = G[i]) {
+    const label = node('span', null, 'td-good');
+    label.append(resourceIcon(i), node('span', text));
+    return label;
+  }
+  function close() {
+    session++;
+    refresh = null;
+    for (const dialog of [choice, trade]) if (dialog.open) dialog.close();
+  }
+  function error(message) {
+    if (!trade.open && !choice.open) return false;
+    $(trade.open ? 'tradeError' : 'choiceError').textContent = message;
+    return true;
+  }
+  async function submit(type, data) {
+    if (busy) return;
+    error('');
+    const before = session;
+    const pending = act(type, data);
+    refresh?.();
+    const accepted = await pending;
+    if (before !== session) return;
+    if (accepted) close();
+    else refresh?.();
+  }
+  function show(dialog, update) {
+    refresh = update;
+    update();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+  // Keep the same buttons mounted through polling and rapid taps.
+  function stepper(values, i, label, controls, update) {
+    const box = node('div', null, 'td-step');
+    const less = button('−', () => { values[i]--; update(); });
+    const more = button('+', () => { values[i]++; update(); });
+    less.setAttribute('aria-label', 'Decrease ' + label);
+    more.setAttribute('aria-label', 'Increase ' + label);
+    const amount = node('output');
+    amount.setAttribute('aria-label', label);
+    box.append(less, amount, more);
+    controls.push(limit => {
+      amount.textContent = values[i];
+      less.disabled = busy || !values[i];
+      more.disabled = busy || values[i] >= limit;
+      box.classList.toggle('td-filled', values[i] > 0);
+    });
+    return box;
+  }
+
+  function exchange(index) {
+    if (!canTrade()) return;
+    close();
+    $('tradeError').textContent = '';
+    trade.setAttribute('aria-label','Trading post');
+    const tabs = node('div',null,'td-tabs');
+    const players = node('section'), bank = node('section');
+    const switchTo = toBank => {
+      players.hidden = toBank;
+      bank.hidden = !toBank;
+      playerTab.setAttribute('aria-pressed', String(!toBank));
+      bankTab.setAttribute('aria-pressed', String(toBank));
+      $('tradeError').textContent = '';
+    };
+    const playerTab = button('Players', () => switchTo(false));
+    const bankTab = button('Bank & ports', () => switchTo(true));
+    tabs.append(playerTab,bankTab);
+    switchTo(Number.isInteger(index));
+    const give = empty(), want = empty(), controls = [], held = [];
+    partner.replaceChildren(...state.players.filter(p => p.id !== 'me').map(p => new Option(p.name,p.id)));
+    const note = node('p',null,'td-help');
+    players.append(partner, grid, note, offer);
+    grid.replaceChildren(...['Goods','Give','Request'].map(x => node('h3',x)));
+    G.forEach((name,i) => {
+      const label = good(i);
+      held.push(node('small'));
+      label.append(held[i]);
+      grid.append(label, stepper(give,i,'offer of '+name,controls,update),
+        stepper(want,i,'request for '+name,controls,update));
+    });
+    offer.onclick = () => submit('offer',{to:partner.value, give, want});
+    const rateLabel = node('p',null,'td-help');
+    const preview = node('div',null,'td-preview');
+    bank.append(node('h3','Give from your hand'),giveMarket,node('h3','Receive from the bank'),wantMarket,preview,rateLabel,market);
+    $('tradeForm').replaceChildren(tabs,players,bank);
+    const best = state.hand.findIndex((n,i) => n >= state.rates[i]);
+    const first = Number.isInteger(index) ? index : Math.max(0,best);
+    let prices;
+    function updateMarket() {
+      const signature = JSON.stringify([state.rates,state.hand,state.stock]);
+      if (prices !== signature) {
+        const giveId = prices ? +giveMarket.value : first;
+        const wantId = prices ? +wantMarket.value : first;
+        giveMarket.replaceChildren(...G.map((g,i) => new Option(state.rates[i]+' '+g+' · '+state.hand[i]+' held',i)));
+        wantMarket.replaceChildren(...G.map((g,i) => new Option('1 '+g+' · '+state.stock[i]+' left',i)));
+        giveMarket.value = giveId;
+        wantMarket.value = wantId;
+        prices = signature;
+      }
+      const from = +giveMarket.value, cost = state.rates[from];
+      for (const item of wantMarket.options) item.disabled = +item.value === from || !state.stock[+item.value];
+      if (wantMarket.selectedIndex < 0 || wantMarket.options[wantMarket.selectedIndex].disabled)
+        wantMarket.selectedIndex = state.stock.findIndex((n,i) => i !== from && n > 0);
+      const to = wantMarket.selectedIndex;
+      preview.replaceChildren(good(from,cost+' '+G[from]), node('small','for'), to < 0 ? node('span','Sold out') : good(to,'1 '+G[to]));
+      rateLabel.textContent = to < 0 ? 'No other goods are available.' :
+        state.hand[from] < cost ? 'You need '+(cost-state.hand[from])+' more '+G[from]+'.' :
+        cost === 4 ? 'Standard bank rate' : 'Your best port rate applies.';
+      market.disabled = busy || to < 0 || state.hand[from] < cost;
+    }
+    giveMarket.onchange = wantMarket.onchange = updateMarket;
+    market.onclick = () => submit('market',{give:+giveMarket.value,want:+wantMarket.value});
+    function update() {
+      if (!canTrade()) return close();
+      partner.disabled = giveMarket.disabled = wantMarket.disabled = busy;
+      G.forEach((_,i) => {
+        held[i].textContent = state.hand[i];
+        controls[2*i](want[i] ? 0 : state.hand[i]);
+        controls[2*i+1](give[i] ? 0 : 19);
+      });
+      const problem = give.some((n,i) => n > state.hand[i]) ? 'Your hand changed. Reduce your offer.' :
+        !sum(give) || !sum(want) ? 'Choose different goods to give and receive.' :
+        state.offers.length >= 12 ? 'Withdraw an offer before sending another.' : '';
+      note.textContent = problem || 'Offers expire at the end of your turn.';
+      offer.disabled = busy || !!problem || !partner.value;
+      updateMarket();
+    }
+    show(trade,update);
+  }
+
+  function prepare(title,hint) {
+    close();
+    choice.setAttribute('aria-labelledby','chooseHeading');
+    $('chooseHeading').textContent = title;
+    $('chooseHint').textContent = hint;
+    $('choiceError').textContent = '';
+    quantities.replaceChildren();
+    confirm.hidden = false;
+    confirm.textContent = 'Confirm';
+  }
+  function steal(at) {
+    if (busy || !mine() || state.phase !== 'robber' || at === state.robber) return;
+    const targets = state.targets[at];
+    if (targets.length < 2) return act('move',{at,target:targets[0]});
+    prepare('Move the robber','Choose a neighboring player to take one random good from.');
+    confirm.hidden = true;
+    const buttons = targets.map(id => {
+      const p = state.players.find(player => player.id === id);
+      const b = button(p.name, () => submit('move',{at,target:id}), 'td-target');
+      b.style.borderLeftColor = p.color;
+      b.append(node('small',p.count+' held'));
+      quantities.append(b);
+      return b;
+    });
+    show(choice,() => {
+      if (!mine() || state.phase !== 'robber' || targets.join() !== state.targets[at].join()) return close();
+      buttons.forEach(b => b.disabled = busy);
+    });
+  }
+  const hints = {
+    Point:'Worth one victory point. Your score already includes it. Other players see it when the game ends.',
+    Knight:'Move the robber and take a random good from an eligible neighbor. This knight counts toward the largest army.',
+    'Road Building':'Place up to two roads for free on your network.',
+    Monopoly:'Collect every good of one type from the other players.',
+    Invention:'Take up to two goods from the bank. You can take two of the same type.'
+  };
+  function choose(card) {
+    const discard = card === 'discard', invention = card === 'Invention', monopoly = card === 'Monopoly';
+    const count = discard ? state.discard : 2;
+    const amounts = empty(), controls = [], labels = [], options = [];
+    let selected = -1;
+    prepare(discard ? 'Discard goods' : card,discard ? 'A seven was rolled. Return '+count+' goods to the bank.' : hints[card]);
+    if (discard || invention) G.forEach((g,i) => {
+      const row = node('div',null,'td-pick');
+      labels.push(node('small'));
+      row.append(good(i),labels[i],stepper(amounts,i,g,controls,update));
+      quantities.append(row);
+    });
+    if (monopoly) G.forEach((g,i) => {
+      const b = button(null,() => {selected=i; update();},'td-target');
+      b.append(good(i));
+      options.push(b);
+      quantities.append(b);
+    });
+    confirm.onclick = () => {
+      if (discard) return submit('discard',{goods:amounts});
+      const data = {card};
+      if (invention) data.goods = amounts;
+      if (monopoly) data.good = selected;
+      return submit('play',data);
+    };
+    function update() {
+      if (discard ? state.discard !== count : ![...state.cards,...state.fresh].includes(card)) return close();
+      const total = sum(amounts), stock = discard ? state.hand : state.stock;
+      controls.forEach((fn,i) => {
+        labels[i].textContent = stock[i]+(discard ? ' held' : ' left');
+        fn(Math.min(stock[i],amounts[i]+count-total));
+      });
+      options.forEach((b,i) => {
+        b.disabled = busy;
+        b.setAttribute('aria-pressed',String(i === selected));
+      });
+      confirm.hidden = card === 'Point';
+      confirm.textContent = discard ? 'Discard '+total+' of '+count : invention ? 'Take '+total+' of 2' : 'Play '+card;
+      confirm.disabled = busy || (discard ? total !== count : !canPlay(card)) ||
+        (monopoly && selected < 0) || (invention && !total) || amounts.some((n,i) => n > stock[i]);
+      const locked = card !== 'Point' && !discard && !canPlay(card);
+      if (locked) confirm.textContent = !state.cards.includes(card) ? 'Available next turn' :
+        !mine() ? 'Wait for your turn' : state.played ? 'Already played a card this turn' :
+        invention && !state.stock.some(Boolean) ? 'Bank empty' : 'Unavailable in this phase';
+    }
+    show(choice,update);
+  }
+  function offers() {
+    $('offers').replaceChildren(...state.offers.map(o => {
+      const sent = o.from === 'me';
+      const name = state.players.find(p => p.id === (sent ? o.to : o.from))?.name;
+      const box = node('div',null,'tradebox');
+      box.append(node('strong',(sent ? 'Offer to ' : 'Offer from ')+name));
+      const pay = sent ? o.give : o.want, receive = sent ? o.want : o.give;
+      const sufficient = pay.every((n,i) => n <= state.hand[i]);
+      for (const [label,values] of [['Give',pay],['Get',receive]]) {
+        const line = node('div',null,'td-line');
+        line.append(node('small',label));
+        values.forEach((n,i) => { if (n) line.append(good(i,n+' '+G[i])); });
+        box.append(line);
+      }
+      if (!sufficient) box.append(node('small','You no longer have enough goods.'));
+      const actions = node('div',null,'row');
+      for (const type of sent ? ['cancel'] : ['accept','decline']) {
+        const b = button(type,() => act(type,{offer:o.id}),type === 'accept' ? 'primary' : '');
+        b.disabled = busy || state.phase !== 'build' || (type === 'accept' && !sufficient);
+        actions.append(b);
+      }
+      box.append(actions);
+      return box;
+    }));
+  }
+  function renderHand() {
+    const area = $('cards');
+    area.replaceChildren();
+    if (state.discard) area.append(button('Discard '+state.discard+' goods',() => choose('discard'),'primary'));
+    if (mine() && state.phase === 'free') area.append(button('Skip remaining roads',() => act('skip')));
+    const all = [...state.cards,...state.fresh];
+    for (const card of new Set(all)) {
+      const count = all.filter(x => x === card).length;
+      const fresh = state.fresh.filter(x => x === card).length;
+      const b = button(card+(count > 1 ? ' ×'+count : ''),() => choose(card),'td-card');
+      b.dataset.tip = hints[card];
+      if (fresh && card !== 'Point') b.append(node('small',fresh+' new'));
+      if (canPlay(card)) b.classList.add('td-ready');
+      area.append(b);
+    }
+    $('bank').replaceChildren(node('span','Bank','kicker'), ...state.stock.map((n,i) => {
+      const token = good(i,String(n));
+      token.dataset.tip = n+' '+G[i]+' in the bank. Exchange '+state.rates[i]+' '+G[i]+' for one other good.';
+      token.setAttribute('aria-label',n+' '+G[i]);
+      return token;
+    }), node('span',state.remaining+' cards left'));
+    offers();
+  }
+  function open(kind,index) {
+    if (kind === 'trade') exchange(index);
+    else if (kind === 'discard' && state.discard) choose(kind);
+  }
+  function sync() {
+    if (!state) { close(); panelKey = promptKey = null; return; }
+    $('tradeBtn').disabled = busy || !canTrade();
+    const key = JSON.stringify([state.code,state.phase,state.players,state.turn,state.played,state.offers,
+      state.stock,state.rates,state.hand,state.cards,state.fresh,state.discard,state.remaining,busy]);
+    if (key !== panelKey) { renderHand(); panelKey = key; }
+    if (trade.open || choice.open) refresh?.();
+    const due = state.discard ? [state.code,state.round,state.turn,state.discard].join(':') : null;
+    if (due && promptKey !== due) choose('discard');
+    promptKey = due;
+  }
+  $('tradeBtn').onclick = () => exchange();
+  return {open, close, error, sync, steal};
+})();
