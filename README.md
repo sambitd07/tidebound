@@ -36,7 +36,7 @@ Open [localhost:8788/catan](http://localhost:8788/catan) in desktop Chrome and u
 
 [![Four-player board after a roll of twelve. The turn log shows a clay payout and the hand reflects the new total.](docs/media/board.webp)](docs/media/turn.mp4)
 
-**[Watch the roll and payout · MP4, 5 s](https://raw.githubusercontent.com/sambitd07/tidebound/main/docs/media/turn.mp4)** · Seeded four-seat fixture running the game rules and UI in Chrome.
+**[Download the roll and payout · MP4, 5 s](https://raw.githubusercontent.com/sambitd07/tidebound/main/docs/media/turn.mp4)** · Seeded four-seat fixture running the game rules and UI in Chrome.
 
 1. The browser submits a roll action. The [Worker](src/worker.template.js) checks the seat and phase, samples both dice, then computes production or enters the discard and robber flow.
 2. The Worker writes the room only if its stored revision still matches the revision it read. A conflict sends the action back through validation against fresh state, with up to five attempts.
@@ -61,7 +61,7 @@ The [island generator](src/worker.template.js) deduplicates shared hex corners a
 
 [![Two local Chrome sessions exchanging movement. A remote explorer takes a hit, tumbles and stands back up.](docs/media/motion.webp)](docs/media/motion.mp4)
 
-**[Watch at full resolution · MP4, 5 s](https://raw.githubusercontent.com/sambitd07/tidebound/main/docs/media/motion.mp4)** · Two independent local sessions connected over a WebRTC data channel.
+**[Download the full-resolution clip · MP4, 5 s](https://raw.githubusercontent.com/sambitd07/tidebound/main/docs/media/motion.mp4)** · Two independent local sessions connected over a WebRTC data channel.
 
 The [transport](src/tide-realtime.js) sends a 52-byte pose on an unordered channel. The [receiver](src/tide-presence.js) smooths timing differences before rendering. Board spectators get lower-frequency samples through their existing room refresh, so they can see explorers a few seconds behind.
 
