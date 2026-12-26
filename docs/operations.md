@@ -1,0 +1,52 @@
+# Local development and deployment
+
+[README](../README.md) / [Build script](../scripts/build.py) / [Local adapter](../scripts/play.mjs) / [Worker](../src/worker.template.js)
+
+## Local runtime
+
+```sh
+python scripts/build.py
+node scripts/play.mjs
+```
+
+The Python build expands the include directives in [tidebound.html](../src/tidebound.html) in document order. It embeds the game and login pages in the Worker and extracts the [audio archive](../src/tidebound-audio.zip) into `dist/catan/audio/`. Edit the source files, rebuild and restart the server after a change. Generated output is ignored by Git.
+
+The development adapter binds to loopback and passes requests to the built Worker. It implements the database binding with in-memory SQLite and serves audio files, including byte ranges, from the build directory.
+
+| Setting | Local behavior |
+| --- | --- |
+| `PORT` | Defaults to 8788. Use 0 to request a free port. |
+| `TIDEBOUND_PASSWORD` | When omitted, the server generates a temporary password and prints it once. |
+| Room state | In-memory only. Restarting clears rooms and sessions. |
+
+Use separate browser profiles for different seats. Tabs in the same profile share the session cookie.
+
+## Interaction reference
+
+| Context | Input |
+| --- | --- |
+| Strategy camera | Drag to orbit, Shift-drag to pan, wheel to zoom, Home to reset with the board focused. |
+| Panels | H toggles the right sidebar. The left Build tab collapses independently. Chat opens at bottom left. |
+| Cards | Choose a resource to trade or a playable development card to use it. New development cards become available on a later turn. |
+| Robber | Drag to a different tile or select its number. Choose an eligible opponent if prompted and pick a face-down resource. |
+| Explore | Enter fullscreen and mouse capture. Use WASD to move, Shift to sprint, C to crouch or slide during a sprint, Space to jump and Escape to exit. |
+| Contact | Click or press F to punch. WASD steers during a tumble. The board match continues throughout. |
+
+The effects slider controls movement and combat audio. Leaving Explore stops these sounds. See the [motion protocol](motion.md) for peer connectivity and privacy.
+
+## Cloudflare Pages
+
+1. Build with Python and deploy only `dist/` in Pages advanced mode. Include `_worker.js` and [`_routes.json`](../src/_routes.json).
+2. Bind a dedicated D1 database as `GAME_DB`. The Worker initializes its tables.
+3. Configure `TIDEBOUND_PASSWORD` for player access and a separate, long random `SESSION_SIGNING_KEY` for server-side session signing. Keep both values out of the repository.
+4. Open `/catan` in a fresh browser profile. Check that the login page loads, unauthenticated API access returns 401 and two authenticated sessions can join one room.
+
+## Capture notes
+
+The [media directory](media/) contains viewport-only captures and renderer comparisons from [build b0e7804](https://github.com/sambitd07/tidebound/commit/b0e780442c1b3db477b37bcdbd45883f1feda578).
+
+- [Board still](media/board.webp) and [turn recording](media/turn.mp4) use a seeded local fixture with four simulated seats. The fixture supplies a hand and controls the random draw so the roll produces a visible payout.
+- [Motion recording](media/motion.mp4) uses two separate Chrome sessions on the loopback server with a connected WebRTC channel. The [inline animation](media/motion.webp) is a reduced-resolution copy. The recording demonstrates behavior on one machine and provides no wide-area latency measurement.
+- [Renderer comparison](media/renderers.webp) pairs native WebGPU and Canvas captures of the same port. It exercises two camera projections with identical geometry.
+
+The MP4 files are silent H.264 video at 1280 × 800. Capture frame rates are independent of the simulation step.
