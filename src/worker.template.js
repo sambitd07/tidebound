@@ -123,7 +123,7 @@ const offset=random(coast.length);
 const ports=Array.from({length:9},(_,i)=>({...coast[(offset+Math.floor(i*coast.length/9))%coast.length]}));
 return balanceBoard({tiles,vertices,edges,ports,variant});
 }
-function createGame(code){const board=island();return {code,board,robber:board.tiles.findIndex(t=>!t.number),deck:shuffle([...Array(14).fill("Knight"),...Array(5).fill("Point"),"Road Building","Road Building","Invention","Invention","Monopoly","Monopoly"]),players:[],phase:'lobby',turn:0,round:1,dice:null,sites:{},trails:{},offers:[],feed:[],transcript:[],previousTurn:[],winner:null,setup:0}}
+function createGame(code){const board=island();return {code,board,robber:board.tiles.findIndex(t=>!t.number),deck:shuffle([...Array(14).fill("Knight"),...Array(5).fill("Point"),"Road Building","Road Building","Invention","Invention","Monopoly","Monopoly"]),players:[],phase:'lobby',turn:0,round:1,dice:null,production:[],sites:{},trails:{},offers:[],feed:[],transcript:[],previousTurn:[],winner:null,setup:0}}
 class GameInputError extends Error {}
 function requireGame(ok,message){if(!ok)throw new GameInputError(message)}
 function addLog(s,msg){
@@ -135,18 +135,35 @@ function beginTurn(s){
  s.previousTurn=s.transcript||[];s.transcript=[];
  addLog(s,current(s).name+' begins round '+s.round+'.');
 }
-function distributeProduction(s,gain){
- // Report only public production, taking shortages and partial bank payouts into account.
- const short=[];
- stock(s).forEach((supply,i)=>{
-  const demand=gain.map(h=>h[i]);
-  if(total(demand)>supply){
-   short.push(GOODS[i]);
-   const shared=demand.filter(Boolean).length>1;
-   for(const amounts of gain)amounts[i]=shared?0:Math.min(amounts[i],supply);
+function distributeProduction(s,roll){
+ const supply=stock(s), demand=zero(), owners=GOODS.map(()=>new Set()), claims=[];
+ s.board.tiles.forEach((t,tile)=>{
+  if(t.number!==roll||tile===s.robber)return;
+  const good=GOODS.indexOf(t.kind);
+  for(const at of t.ids){
+   const site=s.sites[at];
+   if(!site)continue;
+   demand[good]+=site.level;
+   owners[good].add(site.owner);
+   claims.push({tile,at,good,site});
   }
  });
- let produced=false;
+ // A shortage cancels shared claims. A sole claimant receives the remaining
+ // supply in board order. Publish only the goods that actually changed hands.
+ const short=[];
+ supply.forEach((n,i)=>{
+  if(demand[i]<=n)return;
+  short.push(GOODS[i]);
+  if(owners[i].size>1)supply[i]=0;
+ });
+ const gain=s.players.map(()=>zero());
+ for(const {tile,at,good,site} of claims){
+  const count=Math.min(site.level,supply[good]);
+  if(!count)continue;
+  supply[good]-=count;
+  gain[s.players.findIndex(p=>p.id===site.owner)][good]+=count;
+  s.production.push({tile,at,count});
+ }
  gain.forEach((amounts,k)=>{
   const goods=[];
   amounts.forEach((n,i)=>{
@@ -155,12 +172,11 @@ function distributeProduction(s,gain){
    goods.push(n+' '+GOODS[i]);
   });
   if(goods.length){
-   produced=true;
    addLog(s,s.players[k].name+' collected '+goods.join(', ')+'.');
   }
  });
  if(short.length)addLog(s,'Bank shortage: '+short.join(', ')+'.');
- else if(!produced)addLog(s,'No goods produced.');
+ else if(!s.production.length)addLog(s,'No goods produced.');
 }
 function upgradeRoom(s){
  // Older rooms keep their exact layout, robber, dice and pieces.
@@ -168,6 +184,7 @@ function upgradeRoom(s){
  s.board.scores??=boardScores(s.board);
  s.transcript??=[];
  s.previousTurn??=[];
+ s.production??=[];
  return s;
 }
 function player(s,id){return s.players.find(p=>p.id===id)}
@@ -246,12 +263,11 @@ function action(s,id,a){
  p.cards.splice(index,1);s.played=true;addLog(s,p.name+' played '+a.card);awards(s);checkWinner(s,p);return}
  if(s.phase==='free'&&a.type==='skip'){s.phase=s.resume;addLog(s,p.name+' skipped the remaining free trails.');return}
  if(a.type==='roll'){
- requireGame(s.phase==='roll','Already rolled');s.dice=[1+random(6),1+random(6)];const n=total(s.dice),gain=s.players.map(()=>zero());s.phase='build';
+ requireGame(s.phase==='roll','Already rolled');s.dice=[1+random(6),1+random(6)];const n=total(s.dice);s.production=[];s.phase='build';
  if(n===7){s.due={};for(const q of s.players)if(total(q.hand)>7)s.due[q.id]=Math.floor(total(q.hand)/2);s.phase=Object.keys(s.due).length?'discard':'robber';s.resume='build'}
- else s.board.tiles.forEach((t,k)=>{if(t.number===n&&k!==s.robber)for(const v of t.ids){const site=s.sites[v];if(site)gain[s.players.findIndex(q=>q.id===site.owner)][GOODS.indexOf(t.kind)]+=site.level}});
  addLog(s,p.name+' rolled '+s.dice.join(' + ')+' = '+n+'.');
  if(n===7)addLog(s,s.phase==='discard'?'Players with more than seven goods must discard.':'Move the robber.');
- else distributeProduction(s,gain);
+ else distributeProduction(s,n);
  return}
  requireGame(s.phase==='build'||(s.phase==='free'&&a.type==='trail'),'Finish the current phase');
  if(a.type==='end'){advance(s);return}
@@ -323,7 +339,7 @@ async function gameRoute(req,env,url,path){
    if(!row)return jsonResponse({error:'Room not found'},404);
    const s=upgradeRoom(JSON.parse(row.data));
    if(!player(s,id))return jsonResponse({error:'Join this room first'},403);
-   const tag='"v4-'+code+'-'+row.revision+'-'+id+'"';
+   const tag='"v5-'+code+'-'+row.revision+'-'+id+'"';
    const headers={...baseHeaders,'Cache-Control':'private, no-cache',Vary:'Cookie',ETag:tag};
    const matches=(req.headers.get('If-None-Match')||'').split(',').map(x=>x.trim());
    if(matches.some(x=>x===tag||x==='W/'+tag||x==='*'))return new Response(null,{status:304,headers});

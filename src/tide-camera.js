@@ -472,9 +472,11 @@ window.TideCamera = (() => {
       const x = bounds.left+board.clientLeft, y = bounds.top+board.clientTop;
       const header = doc.querySelector('header')?.getBoundingClientRect();
       const rail = doc.querySelector('#game .side')?.getBoundingClientRect();
+      const dock = doc.querySelector('#buildDock')?.getBoundingClientRect();
       const hand = doc.querySelector('#game .handPanel')?.getBoundingClientRect();
       if (header?.height && header.bottom>y) area.top = header.bottom-y+6;
       if (rail?.width && rail.left<x+W) area.right = rail.left-x-6;
+      if (dock?.width && area.right-(dock.right-x)>300) area.left=dock.right-x+6;
       if (hand?.height && hand.top<y+H) {
         // The artwork rises 16% above each untransformed hit box. Ignore hover/deal motion.
         const card = doc.querySelector('#hand .th-card')?.getBoundingClientRect();

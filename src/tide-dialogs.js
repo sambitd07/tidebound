@@ -231,6 +231,120 @@
     }
     show(choice,update);
   }
+  // Keep the active request anchored to its ID. Polls may change the hand,
+  // add more offers, or withdraw the current one while a player is reading.
+  const game = $('game'), doc = game.ownerDocument;
+  const popup = node('section',null,'td-popup');
+  popup.id = 'tradePopup';
+  popup.hidden = true;
+  popup.setAttribute('aria-labelledby','tradePopupTitle');
+  const announcement = node('div',null,'td-announce');
+  announcement.setAttribute('role','status');
+  announcement.setAttribute('aria-atomic','true');
+  game.prepend(announcement,popup);
+  const dismissed = new Set(), announced = new Set();
+  let offerRoom, activeRequest;
+  function eligible(request) {
+    return request.want.every((n,i) => n <= state.hand[i]);
+  }
+  function dismissRequest(id) {
+    if (activeRequest?.id !== id) return;
+    dismissed.add(id);
+    syncRequests();
+  }
+  popup.addEventListener('keydown',event => {
+    if (event.key === 'Escape' && activeRequest) {
+      event.preventDefault();
+      event.stopPropagation();
+      dismissRequest(activeRequest.id);
+    }
+  });
+  async function answerRequest(id,type) {
+    if (busy || state?.phase !== 'build' || activeRequest?.id !== id) return;
+    const current = state.offers.find(o => o.id === id && o.to === 'me');
+    if (!current || (type === 'accept' && !eligible(current))) return;
+    const request = activeRequest;
+    request.accept.disabled = request.decline.disabled = true;
+    try { await act(type,{offer:id}); }
+    finally { if (request === activeRequest) syncRequests(); }
+  }
+  function displayRequest(o) {
+    const name = state.players.find(p => p.id === o.from)?.name || 'another player';
+    const title = node('h2','Trade from '+name);
+    title.id = 'tradePopupTitle';
+    const count = node('span',null,'td-waiting');
+    const dismiss = button(null,() => dismissRequest(o.id),'td-dismiss');
+    dismiss.setAttribute('aria-label','Dismiss trade notification');
+    dismiss.title = 'Keep this offer in the turn panel';
+    dismiss.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M5 15L15 5"/></svg>';
+    const heading = node('div',null,'td-popup-heading');
+    heading.append(title,count,dismiss);
+    const terms = node('div',null,'td-terms');
+    const summary = [title.textContent];
+    for (const [label,values] of [['You get',o.give],['You give',o.want]]) {
+      const side = node('div');
+      side.append(node('strong',label));
+      const items = [];
+      values.forEach((n,i) => {
+        if (!n) return;
+        const item = n+' '+G[i];
+        items.push(item);
+        side.append(good(i,item));
+      });
+      terms.append(side);
+      summary.push(label+' '+items.join(', '));
+    }
+    const shortage = node('small','You don’t have enough goods to accept.','td-shortage');
+    const accept = button('Accept',() => answerRequest(o.id,'accept'),'primary');
+    const decline = button('Decline',() => answerRequest(o.id,'decline'));
+    const actions = node('div',null,'td-reply');
+    actions.append(accept,decline);
+    popup.replaceChildren(heading,terms,shortage,actions);
+    popup.hidden = false;
+    if (!announced.has(o.id)) {
+      announced.add(o.id);
+      announcement.textContent = summary.join('. ')+(eligible(o) ? '.' : '. '+shortage.textContent);
+    }
+    return {id:o.id,count,dismiss,shortage,accept,decline};
+  }
+  function syncRequests() {
+    const offers = state?.offers || [];
+    if (state?.code !== offerRoom || !state) {
+      offerRoom = state?.code;
+      dismissed.clear();
+      announced.clear();
+      activeRequest = null;
+    }
+    const incoming = offers.filter(o => o.to === 'me' && o.from !== 'me');
+    for (const ids of [dismissed,announced]) {
+      for (const id of ids) if (!incoming.some(o => o.id === id)) ids.delete(id);
+    }
+    const pending = state?.phase === 'build' ? incoming.filter(o => !dismissed.has(o.id)) : [];
+    const current = pending.find(o => o.id === activeRequest?.id) || pending[0];
+    const focused = popup.contains(doc.activeElement);
+    if (!current) {
+      if (!popup.hidden) {
+        popup.hidden = true;
+        popup.replaceChildren();
+        announcement.textContent = '';
+        activeRequest = null;
+        if (focused) $('hudToggle')?.focus({preventScroll:true});
+      }
+      return;
+    }
+    if (current.id !== activeRequest?.id) {
+      activeRequest = displayRequest(current);
+      // Never leave keyboard focus on Accept as a different request arrives.
+      if (focused) activeRequest.dismiss.focus({preventScroll:true});
+    }
+    const {count,shortage,accept,decline} = activeRequest;
+    count.hidden = pending.length < 2;
+    count.textContent = (pending.length-1)+' more';
+    shortage.hidden = eligible(current);
+    accept.disabled = busy || !shortage.hidden;
+    decline.disabled = busy;
+  }
+
   function offers() {
     $('offers').replaceChildren(...state.offers.map(o => {
       const sent = o.from === 'me';
@@ -284,6 +398,7 @@
     else if (kind === 'discard' && state.discard) choose(kind);
   }
   function sync() {
+    syncRequests();
     if (!state) { close(); panelKey = promptKey = null; return; }
     $('tradeBtn').disabled = busy || !canTrade();
     const key = JSON.stringify([state.code,state.phase,state.players,state.turn,state.played,state.offers,

@@ -247,6 +247,43 @@ body.playing #roomLabel{margin-right:6px}
 @media(max-width:1190px){body.playing h1{display:none}#worldTools{left:58px}}
 @media(max-width:995px){body.playing #copyRoom,body.playing .room form{display:none}}
 @media(max-width:850px){#worldTools{top:60px;left:14px}}
+
+#buildDock{
+ position:fixed;inset:60px auto auto var(--edge);z-index:6;width:clamp(164px,13vw,194px);
+ max-height:calc(100dvh - 278px);overflow:auto;scrollbar-width:thin;padding:12px;
+ color:#fff6e3;border-radius:24px;border:1px solid #ffe8c2ad;
+ background:linear-gradient(140deg,#ffeed427,transparent 46%,#d898461c),#18292199;
+ backdrop-filter:blur(13px) saturate(125%);box-shadow:inset 1px 2px 3px #ffefd869,inset 0 -3px 2px #24190e6b,0 6px 20px #14241d50;
+}
+#buildDock .bar{gap:6px;padding:1px 3px}
+#buildDock h2{font-size:19px;margin:0}
+#buildDock .bar svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linejoin:round}
+#buildDock #pieces{margin-left:auto;color:#e8dcc7}
+#buildDock .actions{grid-template-columns:1fr;gap:5px}
+#buildDock button{
+ display:block;border-radius:16px;padding:10px 12px;font-size:14px;font-weight:650;
+ background:linear-gradient(140deg,#607955d6,#314c38d9);border:1px solid #e8dcc7aa;
+ box-shadow:inset 0 1px 1px #fff8df63,0 2px 6px #17271d38;color:#fff9ed;
+}
+#buildDock button:enabled:hover{background:#606c38}
+#buildDock button.chosen{background:#e8dcc7;color:#28251a;border-color:#ffe0a2}
+#buildDock button small{margin:5px 0 0;gap:5px;min-height:0;max-height:22px;overflow:hidden;line-height:20px;color:inherit}
+#buildDock button:disabled:not(.chosen){
+ padding-block:6px;color:#e8dcc7;background:#13221b47;opacity:.84;font-size:13px;
+ border-color:#e8dcc729;box-shadow:none;font-weight:500;cursor:help
+}
+#buildDock button:disabled:not(.chosen) small{max-height:0;margin-top:0;opacity:0}
+#buildDock button:disabled.chosen{opacity:1}
+#buildDock button:disabled.chosen small>*{display:none}
+#buildDock button:disabled.chosen small{font-size:0}
+#buildDock button:disabled.chosen small::after{content:'Free';font-size:12px}
+#game:is(.hud-hidden,.roaming) #buildDock{display:none}
+@media(max-height:575px){#buildDock{max-height:calc(100dvh - 136px)}.boardTop{flex-direction:row}}
+@media(prefers-reduced-motion:no-preference){
+ #buildDock button{transition:padding .3s ease,background-color .3s ease,color .3s ease}
+ #buildDock small{transition:max-height .32s ease,opacity .3s ease,margin .32s ease}
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){#buildDock{background:#203328;backdrop-filter:none}}
 </style>
 <!-- include tide-inspector.css -->
 <!-- include tide-dialogs.css -->
@@ -295,7 +332,7 @@ body.playing #roomLabel{margin-right:6px}
 <div class="desktopKeys"><kbd>WASD</kbd> Move <kbd>Mouse</kbd> Look <kbd>Shift</kbd> Sprint <kbd>C</kbd> Slide <kbd>Space</kbd> Jump <kbd>Esc</kbd> Exit</div>
 <div class="touchKeys">Drag left to move · Drag right to look</div>
 </div>
-<button id="hudToggle" aria-expanded="true" aria-controls="controlRail" aria-keyshortcuts="H" data-tip="Press H to hide or restore the controls.">
+<button id="hudToggle" aria-expanded="true" aria-controls="controlRail buildDock" aria-keyshortcuts="H" data-tip="Press H to hide or restore the controls.">
 <svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
 <span id="hudText">Hide controls</span></button>
 <div class="board" id="board">
@@ -309,6 +346,13 @@ body.playing #roomLabel{margin-right:6px}
 <span id="rendererStatus" role="status"></span>
 <section class="handPanel" aria-label="Your resource cards"><div id="hand" class="hand"></div></section>
 <div class="err" id="gameError" role="alert"></div>
+<section class="panel command" id="buildDock" aria-label="Build"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg><h2>Build</h2><span class="kicker" id="pieces"></span></div>
+<div class="actions">
+<button data-mode="trail" data-tip="Connect an open road to your settlement, city or an unblocked road.">Road<small>1 timber · 1 clay</small></button>
+<button data-mode="camp" data-tip="Build on your network at least two edges from any settlement or city.">Settlement<small>Timber · clay · grain · wool</small></button>
+<button data-mode="haven" data-tip="Upgrade a settlement for an extra point and double production.">City<small>2 grain · 3 ore</small></button>
+<button id="charter" data-tip="Draw a development card. New cards are playable on your next turn.">Buy card<small>Grain · wool · ore</small></button>
+</div></section>
 <aside class="side" id="controlRail" aria-label="Game controls">
 <section class="panel turnPanel">
 <div class="turn"><div><div class="kicker" id="round"></div><div id="turnStatus"></div></div><div id="dice" class="dice" role="img" hidden></div></div>
@@ -319,13 +363,6 @@ body.playing #roomLabel{margin-right:6px}
 <section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
 <section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><div id="scores"></div></section>
 <section class="panel ledger"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><h2 id="turnLabel">This turn</h2><span class="kicker" id="turnPhase"></span></div><div id="transcript" class="feed" role="log" aria-live="polite"></div><div id="offers"></div><details id="lastTurn"><summary>Previous turn</summary><div class="feed" id="previousTurn"></div></details></section>
-<section class="panel command"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg><h2>Build</h2><span class="kicker" id="pieces"></span></div>
-<div class="actions">
-<button data-mode="trail" data-tip="Connect an open road to your settlement, city or an unblocked road.">Road<small>1 timber · 1 clay</small></button>
-<button data-mode="camp" data-tip="Build on your network at least two edges from any settlement or city.">Settlement<small>Timber · clay · grain · wool</small></button>
-<button data-mode="haven" data-tip="Upgrade a settlement for an extra point and double production.">City<small>2 grain · 3 ore</small></button>
-<button id="charter" data-tip="Draw a development card. New cards are playable on your next turn.">Buy card<small>Grain · wool · ore</small></button>
-</div></section>
 <section class="panel hold"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10M14 8v6m-3-3h6"/></svg><h2>Cards &amp; bank</h2><div id="handCount" class="muted"></div></div><div id="cards"></div><div id="bank" class="muted"></div></section>
 <section class="panel log"><details style="margin:0"><summary>Game history</summary><div id="feed" class="feed"></div></details></section>
 </div></aside></main>
@@ -550,6 +587,7 @@ async function revealRoll(next){
  if(cam.roam){cam.exitRoam();drawBoard(true)}
  const pending=TideDice.update(next);
  if(!pending)return;
+ TideHarvest.roll(state,next);
  $('game').classList.add('rolling');
  $('roll').disabled=true;
  $('roll').textContent='Rolling...';
@@ -655,7 +693,7 @@ $('leave').onclick=()=>{
  generation++;busy=false;immediate=false;
  $('game').removeAttribute('aria-busy');$('entry').removeAttribute('aria-busy');
  stopPoll();roomTags.delete(code);delay=2500;
- TideInspector.update(null);TideDice.reset();
+ TideInspector.update(null);TideDice.reset();TideHarvest.reset();
  $('room').value=code;
  state=null;mode=null;TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
  $('entry').classList.remove('hidden');$('game').classList.add('hidden');
@@ -674,6 +712,7 @@ for(const [button,cost] of [[builds[0],[1,1]],[builds[1],[1,1,1,1]],[builds[2],[
  const amounts=button.querySelector('small');
  button.setAttribute('aria-label',button.firstChild.textContent+', '+amounts.textContent);
  button.dataset.tip+=' Cost · '+amounts.textContent;
+ button.dataset.detail=button.dataset.tip;
  button.dataset.cost=cost.join(',');
 }
 function drawCosts(){
@@ -807,7 +846,7 @@ function render(){
  $('end').classList.toggle('primary',build);
  $('roll').classList.toggle('primary',!build);
  $('charter').disabled=!build||!state.remaining||!state.hand.slice(2).every(n=>n>=1);
- $('pieces').textContent=state.remaining+' cards in deck';
+ $('pieces').textContent=state.remaining+' in deck';
  if(!build)mode=mine?({found:'camp',foundTrail:'trail',free:'trail'})[phase]||null:null;
  builds.forEach(b=>{
   b.disabled=!build||!TidePlacement.canPlace(b.dataset.mode);
@@ -815,6 +854,14 @@ function render(){
   const chosen=mode===b.dataset.mode;
   b.classList.toggle('chosen',chosen);b.setAttribute('aria-pressed',String(chosen));
  });
+ for(const button of [...builds,$('charter')]){
+  const free=button.disabled&&button.classList.contains('chosen');
+  const missing=button.dataset.cost.split(',').map((n,i)=>+n-state.hand[i]>0?(+n-state.hand[i])+' '+G[i]:'').filter(Boolean);
+  const reason=!build||!button.disabled?'':button.id==='charter'&&!state.remaining?'Deck empty. ':
+    missing.length?'Need '+missing.join(', ')+'. ':'No legal placement available. ';
+  button.dataset.tip=free?'Place this piece for free.':reason+button.dataset.detail;
+  button.setAttribute('aria-label',button.firstChild.textContent+'. '+button.dataset.tip);
+ }
  $('notice').textContent=instructions(lobby,mine,host,status);
  if(mode&&build){
   const cancel=node('button','Cancel');
@@ -844,6 +891,7 @@ function render(){
 <!-- include tide-fire.js -->
 <!-- include tide-players.js -->
 <!-- include tide-body.js -->
+<!-- include tide-harvest.js -->
 <!-- include tide-renderer.js -->
 <script>
 drawCosts();
