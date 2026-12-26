@@ -1,8 +1,6 @@
 ;const TideDialogs = (() => {
   const mine = () => state.players[state.turn]?.id === 'me';
   const canTrade = () => mine() && state.phase === 'build';
-  const canPlay = card => mine() && ['roll','build'].includes(state.phase) && !state.played &&
-    card !== 'Point' && state.cards.includes(card) && (card !== 'Invention' || state.stock.some(Boolean));
   const sum = xs => xs.reduce((a,b) => a+b, 0);
   const empty = () => G.map(() => 0);
   const choice = $('chooseDialog'), trade = $('tradeDialog');
@@ -154,6 +152,7 @@
     $('chooseHeading').textContent = title;
     $('chooseHint').textContent = hint;
     $('choiceError').textContent = '';
+    quantities.hidden = false;
     quantities.replaceChildren();
     confirm.hidden = false;
     confirm.textContent = 'Confirm';
@@ -184,12 +183,34 @@
     Monopoly:'Collect every good of one type from the other players.',
     Invention:'Take up to two goods from the bank. You can take two of the same type.'
   };
+  // A card type may have both older and newly purchased copies. Only one
+  // eligible copy can be used per turn, even when several are in the hand.
+  function cardInfo(card) {
+    const older = state?.cards.filter(c => c === card).length || 0;
+    const fresh = state?.fresh.filter(c => c === card).length || 0;
+    const count = older + fresh;
+    const ready = card === 'Point' ? 0 : older;
+    const hint = Object.hasOwn(hints,card) ? hints[card] : '';
+    const reason = !count || !hint ? 'Card unavailable' :
+      card === 'Point' ? 'Already counted in your score' :
+      state.phase === 'finished' ? 'Game finished' :
+      !ready ? 'Available next turn' :
+      !mine() ? 'Wait for your turn' :
+      state.played ? 'Already played a card this turn' :
+      !['roll','build'].includes(state.phase) ? 'Finish the current action first' :
+      card === 'Invention' && !state.stock.some(Boolean) ? 'Bank empty' : '';
+    return {count,ready,fresh,playable:reason ? 0 : 1,hint,reason};
+  }
+  function openCard(card) {
+    if (busy || !Object.hasOwn(hints,card) || !cardInfo(card).count) return;
+    choose(card);
+  }
   function choose(card) {
     const discard = card === 'discard', invention = card === 'Invention', monopoly = card === 'Monopoly';
     const count = discard ? state.discard : 2;
     const amounts = empty(), controls = [], labels = [], options = [];
     let selected = -1;
-    prepare(discard ? 'Discard goods' : card,discard ? 'A seven was rolled. Return '+count+' goods to the bank.' : hints[card]);
+    prepare(discard ? 'Discard goods' : card === 'Point' ? 'Victory point' : card,discard ? 'A seven was rolled. Return '+count+' goods to the bank.' : hints[card]);
     if (discard || invention) G.forEach((g,i) => {
       const row = node('div',null,'td-pick');
       labels.push(node('small'));
@@ -204,13 +225,16 @@
     });
     confirm.onclick = () => {
       if (discard) return submit('discard',{goods:amounts});
+      if (!cardInfo(card).playable || confirm.disabled) return;
       const data = {card};
       if (invention) data.goods = amounts;
       if (monopoly) data.good = selected;
       return submit('play',data);
     };
     function update() {
-      if (discard ? state.discard !== count : ![...state.cards,...state.fresh].includes(card)) return close();
+      const info = discard ? null : cardInfo(card);
+      if (discard ? state.discard !== count : !info.count) return close();
+      quantities.hidden = !discard && !info.playable;
       const total = sum(amounts), stock = discard ? state.hand : state.stock;
       controls.forEach((fn,i) => {
         labels[i].textContent = stock[i]+(discard ? ' held' : ' left');
@@ -222,12 +246,9 @@
       });
       confirm.hidden = card === 'Point';
       confirm.textContent = discard ? 'Discard '+total+' of '+count : invention ? 'Take '+total+' of 2' : 'Play '+card;
-      confirm.disabled = busy || (discard ? total !== count : !canPlay(card)) ||
+      confirm.disabled = busy || (discard ? total !== count : !info.playable) ||
         (monopoly && selected < 0) || (invention && !total) || amounts.some((n,i) => n > stock[i]);
-      const locked = card !== 'Point' && !discard && !canPlay(card);
-      if (locked) confirm.textContent = !state.cards.includes(card) ? 'Available next turn' :
-        !mine() ? 'Wait for your turn' : state.played ? 'Already played a card this turn' :
-        invention && !state.stock.some(Boolean) ? 'Bank empty' : 'Unavailable in this phase';
+      if (info?.reason) confirm.textContent = info.reason;
     }
     show(choice,update);
   }
@@ -375,16 +396,6 @@
     area.replaceChildren();
     if (state.discard) area.append(button('Discard '+state.discard+' goods',() => choose('discard'),'primary'));
     if (mine() && state.phase === 'free') area.append(button('Skip remaining roads',() => act('skip')));
-    const all = [...state.cards,...state.fresh];
-    for (const card of new Set(all)) {
-      const count = all.filter(x => x === card).length;
-      const fresh = state.fresh.filter(x => x === card).length;
-      const b = button(card+(count > 1 ? ' ×'+count : ''),() => choose(card),'td-card');
-      b.dataset.tip = hints[card];
-      if (fresh && card !== 'Point') b.append(node('small',fresh+' new'));
-      if (canPlay(card)) b.classList.add('td-ready');
-      area.append(b);
-    }
     $('bank').replaceChildren(node('span','Bank','kicker'), ...state.stock.map((n,i) => {
       const token = good(i,String(n));
       token.dataset.tip = n+' '+G[i]+' in the bank. Exchange '+state.rates[i]+' '+G[i]+' for one other good.';
@@ -410,5 +421,5 @@
     promptKey = due;
   }
   $('tradeBtn').onclick = () => exchange();
-  return {open, close, error, sync, steal};
+  return {open, openCard, cardInfo, close, error, sync, steal};
 })();

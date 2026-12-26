@@ -15,9 +15,13 @@ Open [localhost:8788/catan](http://localhost:8788/catan) in desktop Chrome and e
 
 The development server listens on loopback and keeps rooms in memory. Stopping it clears the rooms. Set PORT to change the port or TIDEBOUND_PASSWORD to use your own local password. Rebuild and restart after source changes.
 
+Press H to collapse or reopen the right sidebar. The Build tab on the left folds separately. Open Chat at bottom left to message the room. The latest 40 messages are visible to everyone in that room.
+
+Your hand shows a stack for each resource or development card you hold. Select a resource to trade or a playable development card to use it. Newly drawn cards become playable next turn.
+
 ## Explore
 
-Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Escape returns to the board. Walking is local to your browser. Use **Guide** for the board rules.
+Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Escape returns to the board. Players in Explore share movement with others exploring the same room. Leaving Explore removes your character. Disconnected characters expire after a few seconds. Use **Guide** for the board rules.
 
 ## Tests
 

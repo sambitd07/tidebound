@@ -28,10 +28,11 @@ def main():
     suites = sorted((ROOT / 'tests').glob('*.[cm]js'))
     worker_tests = {'boards.cjs', 'cache.mjs', 'multiplayer.cjs', 'tidebound.cjs'}
     for suite in suites:
-        if suite.name != 'frontend.cjs':
+        if suite.name not in {'frontend.cjs','chat-ui.cjs'}:
             extra = [WORKER] if suite.name in worker_tests else []
             run('node', 'tests/' + suite.name, *extra)
     if args.frontend or args.gpu:
+        run('node', 'tests/chat-ui.cjs')
         run('node', 'tests/frontend.cjs')
     if args.gpu:
         run('node', 'tests/frontend.cjs', '--gpu')

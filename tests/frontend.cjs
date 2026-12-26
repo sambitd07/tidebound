@@ -31,6 +31,7 @@ async function api(url, options = {}) {
     if (options.method === 'POST') {
       assert.equal(url, '/catan/api');
       const a = JSON.parse(options.body);
+      if (a.type === 'presence') return Response.json({peers:[]});
       calls.push(a);
       if (a.type === 'create') {
         game = createGame('ABC123');
@@ -308,6 +309,8 @@ async function test(saved) {
     get('name').value = 'Avery';
     await click('create', 'create');
     assert.equal(w.localStorage.getItem('tideRoom'), game.code);
+    assert.equal(all('#scores,.ti-score,.ti-balance').length,0);
+    assert.deepEqual(all('#buildDock button').map(b=>b.querySelectorAll('.resourceIcon').length),[2,4,2,3]);
     assert(get('railBody'), 'controls have an independent scroller');
     const glassActive = () => get('game').classList.contains('gpu-glass');
     assert.equal(glassActive(), gpuMode, 'optical pass must match renderer');
@@ -445,7 +448,7 @@ async function test(saved) {
     const to = eyes();
     assert(to.every(Number.isFinite) && (to[0] !== from[0] || to[2] !== from[2]), 'walk across island');
     assert(scene('bodyMesh?.length > 0'), 'first-person body geometry');
-    assert(scene('playerMesh?.length > 0'), 'other player geometry');
+    assert(!scene('playerMesh?.length'), 'no stand-ins when other players are outside Explore');
     if (imagePath) {
       const capture = async label => {
         w.drawBoard(true);
@@ -508,11 +511,13 @@ async function test(saved) {
     assert.equal(get('buildDock').parentElement, get('game'));
     game.players[0].hand = [1,1,0,0,0];
     await w.refresh();
+    assert.deepEqual(all('#hand .th-card').map(el=>el.id), ['good0','good1']);
     assert.deepEqual(Array.from(all('#buildDock button'), b=>b.disabled), [false,true,true,true]);
     assert.match(all('[data-mode="haven"]')[0].dataset.tip, /Need 2 grain, 3 ore/);
     game.players[0].hand = [5,5,5,5,5];
     await w.refresh();
     assert.equal(all('#hand .th-body').length, 5);
+    assert.equal(all('#good2 .th-layer').length, 4);
     await click('good2');
     assert(get('tradeDialog').open);
     await click(all('#tradeDialog [data-close]')[0]);

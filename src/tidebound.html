@@ -32,7 +32,6 @@ header{padding:8px clamp(12px,2vw,32px);min-height:56px;background:linear-gradie
 .feed{font-size:13px;max-height:146px;overflow:auto;scrollbar-color:#8b9d83 transparent;scrollbar-width:thin;overflow-wrap:anywhere}
 .feed div{padding:6px 0;border-top:1px solid #58674e88;color:#d6d8c4}.feed div:first-child{border:0}
 details{margin-top:8px}summary{font-size:12px;color:#b9c6ad}.rules p,dialog p{line-height:1.6;color:#d6d8c4;margin-top:10px}
-#scores{font-size:12px;margin-top:10px}.metric{display:grid;grid-template-columns:minmax(105px,1fr) 1fr 28px;gap:8px;align-items:center;margin:6px 0}.metric meter{width:100%;height:13px;accent-color:#d4b895}
 #offers{display:grid;gap:8px;margin-top:9px}.tradebox{border:1px solid var(--gold);border-radius:16px;padding:9px;overflow-wrap:anywhere;background:#182c25}.tradebox .row{margin-top:7px}.tradebox button{text-transform:capitalize}
 dialog{margin:auto;color:var(--ink);max-height:90dvh;width:min(460px,94vw);overflow-y:auto;padding:22px;border-color:#af905b}dialog::backdrop{background:#0e2118aa;backdrop-filter:blur(4px)}
 dialog h3{margin:16px 0 7px}dialog .row>*{flex:1}dialog select{width:100%}.tradegrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.tradegrid label,.qty{display:flex;align-items:center;justify-content:space-between;text-transform:capitalize;font-size:13px;gap:5px}
@@ -79,27 +78,41 @@ main[aria-busy=true] button:not(#leave){cursor:progress}
 /* Edge controls float above the full-window water and terrain. */
 body.playing{overflow:hidden}
 body.playing:before{display:none}
-body.playing header{position:fixed;inset:0 0 auto;z-index:12;padding:6px 144px 6px 16px;min-height:50px;background:linear-gradient(#11281ff2,#1d3328d9);border-color:#ccab6c99;backdrop-filter:blur(12px);box-shadow:0 3px 16px #10231d44}
+body.playing header{position:fixed;inset:0 0 auto;z-index:12;padding:6px 16px;min-height:50px;background:linear-gradient(#11281ff2,#1d3328d9);border-color:#ccab6c99;backdrop-filter:blur(12px);box-shadow:0 3px 16px #10231d44}
 body.playing .brand svg{width:32px;height:32px}
 body.playing h1{font-size:22px}
 body.playing .room>button,body.playing #soundMenu summary,body.playing .room form button{background:transparent;box-shadow:none;border-color:#a7b99055}
 body.playing #roomLabel{margin-right:6px}
-#game{--rail-width:clamp(300px,23vw,360px);--edge:14px;--glass:linear-gradient(150deg,#24392ef5,#14291fe6);--rim:1px solid #c2a46baf}
+#game{--rail-width:clamp(300px,23vw,360px);--dock-width:clamp(164px,13vw,194px);--edge:14px;--glass:linear-gradient(150deg,#24392ef5,#14291fe6);--rim:1px solid #c2a46baf}
 #board{position:fixed;inset:0;width:100vw;height:100dvh;overflow:clip;isolation:isolate;background:radial-gradient(ellipse,#34728a,#193f50 65%,#143542)}
 #canvas,#flat,#overlay,#diceStage{position:absolute;inset:0;display:block;width:100%;height:100%}
 #overlay,#diceStage{overflow:clip;pointer-events:none}
 #diceStage{z-index:4}
 /* Only the rendered scene belongs behind the lens. Keep DOM labels and
-   legal targets in the playable viewport until the controls are hidden. */
+   legal targets clear of the header and expanded sidebar. */
+#game.hud-hidden #overlay{clip-path:inset(50px 0 0)}
 #game:not(.hud-hidden) #overlay{clip-path:inset(50px calc(var(--rail-width) + var(--edge)) 0 0)}
-#rendererStatus{position:fixed;bottom:8px;left:80px;color:var(--ink);font-size:11px;pointer-events:none;text-shadow:0 1px 4px #11231a}
-.boardTop{position:fixed;bottom:var(--edge);left:var(--edge);z-index:5;flex-direction:column;gap:1px;background:var(--glass);padding:4px;border:var(--rim);border-radius:23px;box-shadow:0 4px 15px #10231d66}
+#rendererStatus{position:fixed;bottom:8px;left:120px;color:var(--ink);font-size:11px;pointer-events:none;text-shadow:0 1px 4px #11231a}
+.boardTop{position:fixed;bottom:calc(var(--edge) + 50px);left:var(--edge);z-index:5;flex-direction:column;gap:1px;background:var(--glass);padding:4px;border:var(--rim);border-radius:23px;box-shadow:0 4px 15px #10231d66}
 .boardTop button{background:transparent;border-color:transparent;box-shadow:none;width:36px;height:36px;padding:0;color:var(--ink)}
 .boardTop button:hover:enabled{background:#445942}
 #resetView{color:var(--accent)}
-#hudToggle{position:fixed;top:8px;right:var(--edge);z-index:13;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;font-size:12px;color:var(--accent);border:var(--rim);background:#1a3028e8}
-#hudToggle .controlIcon{width:15px;height:15px}
-#hudToggle:focus-visible{outline-offset:1px}
+/* The chevrons are siblings of their panes so a closed pane keeps its tab. */
+#game .edgeTab{
+ position:fixed;top:92px;display:grid;place-items:center;padding:0;width:31px;height:46px;
+ border:var(--rim);color:#f6d699;background:linear-gradient(135deg,#304638eb,#192c23f5);
+ box-shadow:inset 0 1px 1px #ffe2ad3d,0 3px 9px #0a1c1655;
+ backdrop-filter:blur(10px);touch-action:manipulation;transition:color .15s,background-color .15s;
+}
+#game .edgeTab:hover{color:#fff4d3;border-color:#f8d998}
+#game .edgeTab:focus-visible{outline-offset:-4px}
+#game .edgeTab .controlIcon{width:18px;height:18px;stroke-width:2.3;transition:transform .18s ease}
+#game .edgeTab[aria-expanded=false] .controlIcon{transform:rotate(180deg)}
+#hudToggle{z-index:9;right:calc(var(--rail-width) + var(--edge) - 1px);border-radius:16px 0 0 16px}
+#dockToggle{z-index:7;left:calc(var(--dock-width) + var(--edge) - 1px);border-radius:0 16px 16px 0}
+#game.hud-hidden #hudToggle{right:0}
+#game.dock-collapsed #dockToggle{left:0}
+#game:is([data-phase=lobby],[data-phase=finished],.roaming) #dockToggle{display:none}
 /* One outer lens floats above the island. The renderer bends and scatters
    the scene behind it. The CSS rim and blur serve the Canvas fallback. */
 .side{
@@ -145,7 +158,7 @@ body.playing #roomLabel{margin-right:6px}
 #railBody:focus-visible{outline:1px solid #fff9;outline-offset:-4px}
 #railBody>.panel{border-top:1px solid var(--line)}
 .side .panel .bar{gap:6px}
-.side h2,.side #turnStatus,.side .ti-balance b{
+.side h2,.side #turnStatus{
  color:var(--ink);font:600 17px/1.2 var(--sans);letter-spacing:-.025em
 }
 .side .bar>svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;opacity:.95;filter:drop-shadow(0 1px 2px #140d0755)}
@@ -157,26 +170,22 @@ body.playing #roomLabel{margin-right:6px}
 .side .feed div{border-color:var(--line)}
 .side .player .stats{font-size:11.5px}
 .side .player[aria-current=true] .dot{box-shadow:0 0 0 2px #271e1547,0 0 0 3px #fff6d5ed}
-.side .ti-track{background:#30231850;box-shadow:inset 0 1px 2px #20171045}
-.side .ti-track i{background:linear-gradient(100deg,#ffdc99,#fff7da)}
 .side .tradebox{background:#22190f2b;border-color:#fff6e35c}
 .side #bank>span:last-child:not(.td-good){display:none}
-.side button:not(.ti-score){
+.side button{
  color:var(--ink);font:600 13px/1.25 var(--sans);text-shadow:inherit;
  border-radius:18px;border:1px solid #fff8eb42;background:#ffffff16;
  box-shadow:inset 0 1px 1px #ffffff14;
  transition:background-color .22s ease,box-shadow .25s ease,transform .32s cubic-bezier(.22,1.65,.48,1);
 }
-.side .actions button:not(.ti-score){border-radius:14px;display:flex;flex-direction:column;gap:2px}
-.side .actions button small{font-weight:500;gap:4px}
-.side button:disabled:not(.ti-score){opacity:1;color:#f3f1ebe0;border-color:#fff9ea26;background:#241c1123;box-shadow:none}
+.side button:disabled{opacity:1;color:#f3f1ebe0;border-color:#fff9ea26;background:#241c1123;box-shadow:none}
 .side button:disabled small{opacity:.84}
-.side button:enabled:not(.ti-score):hover{
+.side button:enabled:hover{
  filter:none;transform:translateY(-1px) scale(1.012);background-color:#ffffff2e;
  box-shadow:inset 0 1px 2px #fff5,0 2px 6px #20150830;
 }
-.side button:enabled:not(.ti-score):active{transform:scale(.965);transition-duration:.095s}
-.side button.primary:enabled:not(.ti-score),.side button.chosen:enabled:not(.ti-score),.side #cards button.primary{
+.side button:enabled:active{transform:scale(.965);transition-duration:.095s}
+.side button.primary:enabled,.side button.chosen:enabled,.side #cards button.primary{
  background:linear-gradient(160deg,#fff9ea,#ffdfa2);color:#372306;text-shadow:none;
  border-color:#fff4d2;box-shadow:inset 0 1px 2px #fff9,0 2px 7px #25180b33;
 }
@@ -186,7 +195,7 @@ body.playing #roomLabel{margin-right:6px}
  #game .side::before,#game .side::after{display:none}
  #railBody{mask-image:none}
 }
-@media(prefers-reduced-motion:reduce){.side button:enabled:not(.ti-score):is(:active,:hover){transform:none}}
+@media(prefers-reduced-motion:reduce){.side button:enabled:is(:active,:hover){transform:none}}
 #notice{font-size:12px;line-height:1.38;color:#d7decb;margin-top:7px;overflow-wrap:anywhere}
 #notice button{padding:4px 9px;margin-left:8px;font-size:12px}
 .turnButtons{margin-top:9px}
@@ -195,14 +204,14 @@ body.playing #roomLabel{margin-right:6px}
 #game[data-phase=lobby] .crew{order:-2}
 #game[data-phase=lobby] .island{order:-1}
 #game[data-phase=lobby] .hold{display:none}
-#game:not([data-phase=lobby]) .island #scores{margin-top:4px}
+#game:not([data-phase=lobby]) .island{display:none}
 #bank{margin-top:8px}
 .actions button{padding:8px 11px;border-radius:16px}
 .actions button small{display:flex;gap:3px;align-items:center;min-height:18px;margin-top:3px;font-size:12px;color:var(--ink);font-weight:600}
 .actions .resourceIcon{width:17px;height:17px}
-.handPanel{position:fixed;bottom:0;left:0;right:calc(var(--rail-width) + 2 * var(--edge));margin:auto;width:min(650px,calc(100vw - var(--rail-width) - 168px));height:145px;overflow:visible;z-index:4}
-.hud-hidden :is(.side,.boardTop,.handPanel,#rendererStatus),body.hide-controls header{display:none}
-.hud-hidden #hudToggle{top:var(--edge)}
+.handPanel{position:fixed;bottom:0;left:82px;right:calc(var(--rail-width) + 2 * var(--edge));margin:auto;width:min(870px,calc(100vw - var(--rail-width) - 168px));height:145px;overflow:visible;z-index:4}
+#game.hud-hidden .side{display:none}
+#game.hud-hidden .handPanel{right:0;width:min(870px,calc(100vw - 168px))}
 @media(max-height:830px){
  .side .panel{padding-block:11px}.player{padding:5px 0}
  .actions{gap:6px}.actions button{padding:6px 10px}
@@ -221,7 +230,15 @@ body.playing #roomLabel{margin-right:6px}
  body.playing .room{flex-basis:auto;justify-content:start}
  body.playing #roomLabel{position:static}
  #game{--rail-width:min(260px,80vw)}
- .handPanel{display:none}
+ body.playing header{padding:6px 50px 6px 10px}
+ body.playing .room{flex-wrap:nowrap}
+ body.playing #soundMenu summary{font-size:0;gap:0}
+ #game:not(.roaming) #worldTools{left:auto;right:8px;top:8px}
+ #game:not(.roaming) #exploreBtn{font-size:0;gap:0;padding:8px}
+ #game .handPanel,#game.hud-hidden .handPanel{left:92px;right:10px;width:auto;height:104px}
+ #game .side{z-index:8}
+ #game .edgeTab{width:34px}
+ #game #dockToggle{top:150px}
 }
 @media(max-width:680px){.lobby{display:block;padding:32px 18px}.lobby .panel{margin-top:20px}.lobby h2{font-size:36px}.chart{width:190px}}
 #worldTools{position:fixed;z-index:14;left:196px;top:8px;display:flex;align-items:center;gap:7px}
@@ -229,7 +246,7 @@ body.playing #roomLabel{margin-right:6px}
 #worldTools button:hover:enabled{border-color:var(--accent);color:var(--accent)}
 #worldTools .controlIcon{width:15px;height:15px;color:var(--accent);margin:0}
 #worldTools #exploreBtn{background:#4e674688}
-#game:not(.roaming) #exitRoam,#game:not(.roaming) #roamHelp,#game.hud-hidden #worldTools,
+#game:not(.roaming) #exitRoam,#game:not(.roaming) #roamHelp,
 #game.roaming :is(#overlay,#hudToggle,#exploreBtn,.boardTop,.side,.handPanel,#rendererStatus,#ti-panel),body.in-roam header{display:none}
 #game.roaming #worldTools{left:14px;top:14px}
 #game.roaming #worldTools>button{background:#162a21e8;border:var(--rim);box-shadow:0 4px 12px #0e201b55}
@@ -246,11 +263,11 @@ body.playing #roomLabel{margin-right:6px}
 #roamStatus{font:17px var(--serif);color:var(--accent);margin-bottom:6px}
 @media(max-width:1190px){body.playing h1{display:none}#worldTools{left:58px}}
 @media(max-width:995px){body.playing #copyRoom,body.playing .room form{display:none}}
-@media(max-width:850px){#worldTools{top:60px;left:14px}}
+
 
 #buildDock{
- position:fixed;inset:60px auto auto var(--edge);z-index:6;width:clamp(164px,13vw,194px);
- max-height:calc(100dvh - 278px);overflow:auto;scrollbar-width:thin;padding:12px;
+ position:fixed;inset:60px auto auto var(--edge);z-index:6;width:var(--dock-width);
+ max-height:calc(100dvh - 332px);overflow:auto;scrollbar-width:thin;padding:12px;
  color:#fff6e3;border-radius:24px;border:1px solid #ffe8c2ad;
  background:linear-gradient(140deg,#ffeed427,transparent 46%,#d898461c),#18292199;
  backdrop-filter:blur(13px) saturate(125%);box-shadow:inset 1px 2px 3px #ffefd869,inset 0 -3px 2px #24190e6b,0 6px 20px #14241d50;
@@ -272,13 +289,22 @@ body.playing #roomLabel{margin-right:6px}
  padding-block:6px;color:#e8dcc7;background:#13221b47;opacity:.84;font-size:13px;
  border-color:#e8dcc729;box-shadow:none;font-weight:500;cursor:help
 }
-#buildDock button:disabled:not(.chosen) small{max-height:0;margin-top:0;opacity:0}
+#buildDock button:disabled:not(.chosen){
+ display:flex;align-items:center;justify-content:space-between;gap:3px;padding-inline:7px;
+}
+#buildDock button:disabled:not(.chosen) small{
+ margin:0;gap:2px;flex:none;font:600 11px/16px var(--sans);color:#fff1d5;
+}
+#buildDock button:disabled:not(.chosen) .resourceIcon{width:13px;height:13px}
 #buildDock button:disabled.chosen{opacity:1}
-#buildDock button:disabled.chosen small>*{display:none}
-#buildDock button:disabled.chosen small{font-size:0}
-#buildDock button:disabled.chosen small::after{content:'Free';font-size:12px}
-#game:is(.hud-hidden,.roaming) #buildDock{display:none}
-@media(max-height:575px){#buildDock{max-height:calc(100dvh - 136px)}.boardTop{flex-direction:row}}
+#buildDock button:disabled.chosen::after{content:'Free';margin-left:5px;font-size:11px}
+#game:has(#ti-panel:not([hidden])) :is(#buildDock,#dockToggle){visibility:hidden;pointer-events:none}
+#game:is(.dock-collapsed,.roaming) #buildDock{display:none}
+@media(max-height:575px){
+ #buildDock{max-height:calc(100dvh - 184px)}
+ .boardTop{flex-direction:row}
+ #game .handPanel{left:205px}
+}
 @media(prefers-reduced-motion:no-preference){
  #buildDock button{transition:padding .3s ease,background-color .3s ease,color .3s ease}
  #buildDock small{transition:max-height .32s ease,opacity .3s ease,margin .32s ease}
@@ -289,6 +315,7 @@ body.playing #roomLabel{margin-right:6px}
 <!-- include tide-dialogs.css -->
 <!-- include tide-dice.css -->
 <!-- include tide-hand.css -->
+<!-- include tide-chat.css -->
 </head><body>
 <header>
 <div class="brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="M24 1 28 20 47 24 28 28 24 47 20 28 1 24 20 20Z"/><path fill="currentColor" d="M24 1 24 24 20 20ZM47 24 24 24 28 20ZM24 47 24 24 28 28ZM1 24 24 24 20 28Z"/></svg><h1>Tidebound</h1></div>
@@ -322,7 +349,7 @@ body.playing #roomLabel{margin-right:6px}
 </main>
 <main id="game" class="layout hidden">
 <div id="worldTools" role="group" aria-label="Island view">
-<button id="exploreBtn" data-tip="Explore in fullscreen with mouse control. Press Escape to return to the board.">
+<button id="exploreBtn" aria-label="Explore" data-tip="Explore in fullscreen with mouse control. Press Escape to return to the board.">
 <svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m7 21 4-6 2-7-5 2-2 4m7-6 3 5 3 1m-8 1 5 2 1 5"/></svg>Explore</button>
 <button id="exitRoam"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-6 6 6 6m-6-6h12q5 0 5-5V5"/></svg>Back to board</button>
 </div>
@@ -332,9 +359,10 @@ body.playing #roomLabel{margin-right:6px}
 <div class="desktopKeys"><kbd>WASD</kbd> Move <kbd>Mouse</kbd> Look <kbd>Shift</kbd> Sprint <kbd>C</kbd> Slide <kbd>Space</kbd> Jump <kbd>Esc</kbd> Exit</div>
 <div class="touchKeys">Drag left to move · Drag right to look</div>
 </div>
-<button id="hudToggle" aria-expanded="true" aria-controls="controlRail buildDock" aria-keyshortcuts="H" data-tip="Press H to hide or restore the controls.">
-<svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>
-<span id="hudText">Hide controls</span></button>
+<button id="hudToggle" class="edgeTab" type="button" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="controlRail" aria-keyshortcuts="H" data-tip="Collapse sidebar (H)">
+<svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+<button id="dockToggle" class="edgeTab" type="button" aria-label="Collapse build panel" aria-expanded="true" aria-controls="buildDock" data-tip="Collapse build panel">
+<svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
 <div class="board" id="board">
 <canvas id="canvas" aria-label="Three-dimensional island"></canvas><canvas hidden id="flat" style="position:absolute;inset:0" aria-label="Island map"></canvas><div class="overlay" id="overlay"></div>
 <div id="diceStage" aria-hidden="true"></div>
@@ -344,7 +372,7 @@ body.playing #roomLabel{margin-right:6px}
 <button id="zoomOut" aria-label="Zoom out" data-tip="Zoom out"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><button id="zoomIn" aria-label="Zoom in" data-tip="Zoom in"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button><button id="resetView" aria-label="Reset view" data-tip="Reset the camera to the starting view"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></svg></button>
 </div>
 <span id="rendererStatus" role="status"></span>
-<section class="handPanel" aria-label="Your resource cards"><div id="hand" class="hand"></div></section>
+<section class="handPanel" aria-label="Your cards"><div id="hand" class="hand"></div></section>
 <div class="err" id="gameError" role="alert"></div>
 <section class="panel command" id="buildDock" aria-label="Build"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10"/></svg><h2>Build</h2><span class="kicker" id="pieces"></span></div>
 <div class="actions">
@@ -361,7 +389,7 @@ body.playing #roomLabel{margin-right:6px}
 </section>
 <div id="railBody" role="region" tabindex="0" aria-label="Game details and actions">
 <section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
-<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><div id="scores"></div></section>
+<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div></section>
 <section class="panel ledger"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><h2 id="turnLabel">This turn</h2><span class="kicker" id="turnPhase"></span></div><div id="transcript" class="feed" role="log" aria-live="polite"></div><div id="offers"></div><details id="lastTurn"><summary>Previous turn</summary><div class="feed" id="previousTurn"></div></details></section>
 <section class="panel hold"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10M14 8v6m-3-3h6"/></svg><h2>Cards &amp; bank</h2><div id="handCount" class="muted"></div></div><div id="cards"></div><div id="bank" class="muted"></div></section>
 <section class="panel log"><details style="margin:0"><summary>Game history</summary><div id="feed" class="feed"></div></details></section>
@@ -371,7 +399,7 @@ body.playing #roomLabel{margin-right:6px}
 <div class="err" id="tradeError" role="alert"></div></dialog>
 <dialog id="chooseDialog" aria-labelledby="chooseHeading"><div class="bar"><h2 id="chooseHeading"></h2><button data-close aria-label="Close resource selection"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="chooseHint"></p><div id="quantities"></div><button id="confirmChoice" class="primary">Confirm</button><div class="err" id="choiceError" role="alert"></div></dialog>
 <dialog id="guide" aria-label="Island guide"><div class="bar"><h2>Island guide</h2><button data-close aria-label="Close guide"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-<h3>Explore the island</h3><p>Press H to hide or show the controls. Scroll the right panel to see all actions, players and island scores. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
+<h3>Explore the island</h3><p>Press H or use the right arrow tab to collapse or reopen the sidebar. The left tab controls the build panel. Scroll the right panel to see player details and turn history. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
 <h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C while moving to slide, then release to stop sliding. Press Space to jump, even during a slide. Press Escape to return to the board. Live play continues while you explore.</p><p>The island cycles through day and night. Weather changes as you play.</p>
 <h3>Found your settlements</h3><p>Place a settlement and a connected road, then repeat in reverse player order. Your second settlement supplies one good from each neighboring productive tile.</p>
 <h3>Collect and trade</h3><p>Roll the dice. Matching tiles pay one good per settlement and two per city. A seven makes anyone holding over seven goods discard half, rounded down. Drag the robber to another tile or select its number. This blocks production there. Choose a player if prompted to take one random good.</p>
@@ -406,6 +434,7 @@ function score(s,a){
  });
 }
 function soundChange(old,s,a={}){
+ TideLife.trade(old,s);
  score(s,a);
  if(!old||old.code!==s.code){effect('hex_tiles_shuffle');return}
  if(s.phase==='finished'&&old.phase!=='finished'){effect(s.winner==='me'?'victory_fanfare_v2':'defeat_v2',.62);return}
@@ -578,7 +607,10 @@ function stopPoll(){
 }
 function startPoll(){
  clearTimeout(timer);
- if(code&&!busy&&!document.hidden&&state?.phase!=='finished')timer=setTimeout(refresh,delay);
+ if(code&&!busy&&!document.hidden){
+  const chatting=$('chatToggle')?.getAttribute('aria-expanded')==='true';
+  timer=setTimeout(refresh,chatting?Math.min(1500,delay):state?.phase==='finished'?15000:delay);
+ }
 }
 // Wait for the authoritative dice to land before opening a discard prompt.
 async function revealRoll(next){
@@ -624,7 +656,7 @@ async function send(a){
   await revealRoll(j);
   if(epoch!==generation)return;
   soundChange(state,j,a);
-  state=j;mode=null;busy=false;
+  state=j;if(a.type!=='chat')mode=null;busy=false;
   render();
   if(['start','reroll'].includes(a.type))focusMap();
   return true;
@@ -645,7 +677,7 @@ document.addEventListener('visibilitychange',()=>{
  }
 });
 async function refresh(){
- if(!code||busy||document.hidden||state?.phase==='finished'||pendingPoll)return;
+ if(!code||busy||document.hidden||pendingPoll)return;
  clearTimeout(timer);
  const room=code,epoch=generation,controller=new AbortController();
  pendingPoll=controller;
@@ -693,11 +725,11 @@ $('leave').onclick=()=>{
  generation++;busy=false;immediate=false;
  $('game').removeAttribute('aria-busy');$('entry').removeAttribute('aria-busy');
  stopPoll();roomTags.delete(code);delay=2500;
- TideInspector.update(null);TideDice.reset();TideHarvest.reset();
+ TideInspector.update(null);TideDice.reset();TideHarvest.reset();TideLife.reset();
  $('room').value=code;
- state=null;mode=null;TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
+ state=null;mode=null;TideChat.sync(null);TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
  $('entry').classList.remove('hidden');$('game').classList.add('hidden');
- document.body.classList.remove('playing','hide-controls');
+ document.body.classList.remove('playing');
  $('roomLabel').textContent='';$('copyRoom').classList.add('hidden');$('leave').classList.add('hidden');
  $('entryError').textContent=$('gameError').textContent='';$('connection').hidden=true;
  $('room').focus();
@@ -739,18 +771,22 @@ rail.addEventListener('pointermove',e=>{
  const b=rail.getBoundingClientRect();
  rail.style.setProperty('--shine',Math.round(100*(e.clientX-b.left)/b.width)+'%');
 });
-function setHud(hidden){
- soundMenu.open=false;
- TideInspector.close();
- $('game').classList.toggle('hud-hidden',hidden);
- document.body.classList.toggle('hide-controls',hidden);
- $('hudToggle').setAttribute('aria-expanded',String(!hidden));
- $('hudText').textContent=hidden?'Show controls':'Hide controls';
+function setPane(button,collapsed){
+ const sidebar=button.id==='hudToggle';
+ const panel=$(button.getAttribute('aria-controls'));
+ const label=(collapsed?'Expand ':'Collapse ')+(sidebar?'sidebar':'build panel');
+ if(collapsed&&panel.contains(document.activeElement))button.focus({preventScroll:true});
+ $('game').classList.toggle(sidebar?'hud-hidden':'dock-collapsed',collapsed);
+ button.setAttribute('aria-expanded',String(!collapsed));
+ button.setAttribute('aria-label',label);
+ button.dataset.tip=label+(sidebar?' (H)':'');
 }
-$('hudToggle').onclick=()=>{
- setHud(!$('game').classList.contains('hud-hidden'));
- drawBoard(true);
-};
+for(const button of [$('hudToggle'),$('dockToggle')]){
+ button.onclick=()=>{
+  setPane(button,button.getAttribute('aria-expanded')==='true');
+  drawBoard(true);
+ };
+}
 document.addEventListener('keydown',e=>{
  if(!state||cam.roam||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.key?.toLowerCase()!=='h')return;
  if(e.target.closest?.('input,select,textarea,[contenteditable]')||document.querySelector('dialog[open]'))return;
@@ -817,10 +853,11 @@ function render(){
  if(!state)return;
  const {phase,players,board}=state, lobby=phase==='lobby', host=players[0].id==='me';
  const p=players[state.turn],me=players.find(x=>x.id==='me'),mine=p.id==='me',build=mine&&phase==='build';
- if(phase==='finished')clearTimeout(timer);
+
  if($('game').classList.contains('hidden')){
   document.body.classList.add('playing');
-  setHud(window.innerWidth<=700);
+  setPane($('hudToggle'),window.innerWidth<=700);
+  setPane($('dockToggle'),window.innerWidth<=700);
   railBody.scrollTop=0;
  }
  $('entry').classList.add('hidden');$('game').classList.remove('hidden');$('game').dataset.phase=phase;
@@ -829,11 +866,6 @@ function render(){
  $('reroll').hidden=!lobby||!host;
  $('islandLabel').textContent='Island '+board.variant;
  TideInspector.update(state);
- const scoreKey=state.code+'-'+board.variant;
- if($('scores').dataset.map!==scoreKey){
-  $('scores').innerHTML=TideInspector.scores(board);
-  $('scores').dataset.map=scoreKey;
- }
  showCrew(lobby);
  $('round').textContent=lobby?'Lobby':phase==='finished'?'Final standings':phase.startsWith('found')?'Settlement setup':'Round '+state.round;
  const status=lobby?(players.length<2?'Waiting for players':host?'Ready to start':'Waiting for host'):
@@ -859,7 +891,7 @@ function render(){
   const missing=button.dataset.cost.split(',').map((n,i)=>+n-state.hand[i]>0?(+n-state.hand[i])+' '+G[i]:'').filter(Boolean);
   const reason=!build||!button.disabled?'':button.id==='charter'&&!state.remaining?'Deck empty. ':
     missing.length?'Need '+missing.join(', ')+'. ':'No legal placement available. ';
-  button.dataset.tip=free?'Place this piece for free.':reason+button.dataset.detail;
+  button.dataset.tip=free?'Place this piece for free. Usual cost '+button.dataset.detail.split(' Cost ')[1]:reason+button.dataset.detail;
   button.setAttribute('aria-label',button.firstChild.textContent+'. '+button.dataset.tip);
  }
  $('notice').textContent=instructions(lobby,mine,host,status);
@@ -870,6 +902,7 @@ function render(){
  $('handCount').textContent=me.count+(me.count===1?' good':' goods');
  updateScrollEdges();
  TideHand.sync(state);
+ TideChat.sync(state);
  TideDice.update(state);
  TideDialogs.sync();
  $('feed').replaceChildren(...state.feed.map(line=>node('div',line)));
@@ -886,9 +919,11 @@ function render(){
 <!-- include tide-dialogs.js -->
 <!-- include tide-card-art.js -->
 <!-- include tide-hand.js -->
+<!-- include tide-chat.js -->
 <!-- include tide-placement.js -->
 <!-- include tide-dice.js -->
 <!-- include tide-fire.js -->
+<!-- include tide-presence.js -->
 <!-- include tide-players.js -->
 <!-- include tide-body.js -->
 <!-- include tide-harvest.js -->

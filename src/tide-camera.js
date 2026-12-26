@@ -8,7 +8,7 @@ window.TideCamera = (() => {
     const listen = (target,type,fn,opts) =>
       target?.addEventListener?.(type,fn,{signal:controller.signal,...opts});
     const cam = {
-      reset,resize,project,dispose,roam:null,enterRoam,exitRoam,jump,roamSpawn,canStand,worldChanged,
+      reset,resize,project,dispose,roam:null,enterRoam,exitRoam,jump,roamSpawn,avoidSpawnOverlap,canStand,worldChanged,
       get moving() {return !!frame;}
     };
     active.set(board,cam);
@@ -147,27 +147,66 @@ window.TideCamera = (() => {
       exitRoam();
     }
     function canStand(x,z) {return support(x,z,-Infinity)>-Infinity;}
-    function roamSpawn() {
-      // Stable across board rotations so the islanders can gather near the trail.
+    const peerClear=(x,z,peers)=>!peers.some(p=>Math.hypot(p.x-x,p.z-z)<.14);
+    let awaitingPeers=false;
+    function roamSpawn(peers=window.TidePresence?.peers?.() ?? []) {
+      // Preserve the server's seat order. Pick adjacent approaches at the
+      // first clear trail so simultaneous arrivals start near one another.
+      let skip=typeof state==='undefined'?0:Math.max(0,state?.players?.findIndex(p=>p.id==='me')??0);
+      const spots=[];
+      let first;
+      function consider(x,z,heading) {
+        if (spots.some(p=>Math.hypot(p.x-x,p.z-z)<.14)) return;
+        const point={x,z,heading};
+        spots.push(point);
+        const chosen=skip--<=0;
+        if (!peerClear(x,z,peers)) return;
+        first??=point;
+        if (chosen) return point;
+      }
+      const trail=[0,.075,.15,.22,.28];
+      const offsets=[[0,0],[-.205,0],[.205,0],[0,.195],[-.205,.195],[.205,.195]];
       for (const radius of [1.36,1.08,1.8,.65,2.3]) {
         for (let i=0;i<44;i++) {
           const a = (i%2 ? -1 : 1)*.15*Math.ceil(i/2);
-          const s=Math.sin(a), c=Math.cos(a), x=-s*radius, z=c*radius;
-          if ([0,.075,.15,.22,.28].every(t=>canStand(x+s*t,z-c*t))) {
-            return {x,z,heading:a};
+          const s=Math.sin(a), c=Math.cos(a);
+          for (const [side,back] of offsets) {
+            const x=-s*(radius+back)+c*side,z=c*(radius+back)+s*side;
+            const heading=a-Math.atan2(side,radius+back);
+            const dx=Math.sin(heading),dz=-Math.cos(heading);
+            if (!trail.every(t=>canStand(x+dx*t,z+dz*t))) {
+              if (!side && !back) break;
+              continue;
+            }
+            const spot=consider(x,z,heading);
+            if (spot) return spot;
           }
         }
       }
-      // If all of the preferred approaches are occupied by structures,
-      // seek open ground across the island instead of spawning inside one.
+      // Include all seats in the wider search on crowded islands.
       for (let radius=0;radius<4;radius+=.14) {
         const count=Math.max(1,Math.ceil(2*Math.PI*radius/.14));
         for (let i=0;i<count;i++) {
           const a=2*Math.PI*i/count, x=-Math.sin(a)*radius, z=Math.cos(a)*radius;
-          if (canStand(x,z)) return {x,z,heading:a};
+          if (!canStand(x,z)) continue;
+          const spot=consider(x,z,a);
+          if (spot) return spot;
         }
       }
-      return null;
+      return first??null;
+    }
+    function avoidSpawnOverlap(peers) {
+      // The first network reply may arrive after entry. Reposition at most
+      // once and only while the local player has not started moving.
+      if (!cam.roam || !awaitingPeers || !peers?.length) return;
+      awaitingPeers=false;
+      if (peerClear(body.x,body.z,peers)) return;
+      const spot=roamSpawn(peers);
+      if (!spot) return;
+      const floor=surface(spot.x,spot.z);
+      Object.assign(body,{x:spot.x,z:spot.z,ground:floor,height:floor,feet:floor});
+      pose();
+      requestDraw();
     }
     function nearbyPeople() {
       return typeof tidePlayerShadows==='function' ? tidePlayerShadows() : [];
@@ -224,6 +263,7 @@ window.TideCamera = (() => {
     }
     function jump() {
       if (!cam.roam || !body.grounded) return;
+      awaitingPeers=false;
       body.grounded=false;
       body.sliding=false;
       body.lift=1.17;
@@ -234,7 +274,9 @@ window.TideCamera = (() => {
     function enterRoam(input) {
       if (cam.roam) return;
       touchEntry=input==='touch';
-      const spawn=roamSpawn();
+      const peers=window.TidePresence?.peers?.() ?? [];
+      const spawn=roamSpawn(peers);
+      awaitingPeers=!peers.length;
       if (!spawn) return;
       heading = spawn.heading;
       elevation = -.115;
@@ -256,6 +298,7 @@ window.TideCamera = (() => {
     }
     function exitRoam() {
       if (!cam.roam) return;
+      awaitingPeers=false;
       lockSerial++;
       cam.roam = null;
       locked = false;
@@ -304,9 +347,11 @@ window.TideCamera = (() => {
       if (e.key==='Shift') return 'ShiftLeft';
       return /^[wasdc]$/i.test(e.key) ? 'Key'+e.key.toUpperCase() : e.key;
     }
+    const textEntry=element=>element?.closest?.('input,select,textarea,[contenteditable],[role="textbox"],#roomChat');
     function roamKey(e) {
       if (!cam.roam || e.altKey || e.ctrlKey || e.metaKey ||
-          e.target?.closest?.('input,select,textarea,[contenteditable]') || doc?.querySelector('dialog[open]')) return;
+          e.defaultPrevented || e.isComposing || textEntry(e.target) || textEntry(doc?.activeElement) ||
+          doc?.querySelector('dialog[open]')) return;
       const code = keyCode(e);
       if (code==='Escape') exitRoam();
       else if (code==='KeyC') {
@@ -333,6 +378,7 @@ window.TideCamera = (() => {
         forward += (p.originY-p.y)/46;
         side += (p.x-p.originX)/46;
       }
+      if (forward || side) awaitingPeers=false;
       advanceSlide(dt);
       if (!forward && !side && !body.slide && !body.sliding && !body.riding && !body.vx && !body.vz && !body.gait && !body.sprint &&
           body.grounded && !body.landing && Math.abs(body.height-body.ground)<=.00004 &&
@@ -467,12 +513,12 @@ window.TideCamera = (() => {
 
     function measure() {
       const area = {left:0,top:0,right:W,bottom:H};
-      if (!game || game.classList.contains('hud-hidden')) return area;
+      if (!game) return area;
       const bounds = board.getBoundingClientRect();
       const x = bounds.left+board.clientLeft, y = bounds.top+board.clientTop;
       const header = doc.querySelector('header')?.getBoundingClientRect();
-      const rail = doc.querySelector('#game .side')?.getBoundingClientRect();
-      const dock = doc.querySelector('#buildDock')?.getBoundingClientRect();
+      const rail = game.classList.contains('hud-hidden') ? null : doc.querySelector('#game .side')?.getBoundingClientRect();
+      const dock = game.classList.contains('dock-collapsed') ? null : doc.querySelector('#buildDock')?.getBoundingClientRect();
       const hand = doc.querySelector('#game .handPanel')?.getBoundingClientRect();
       if (header?.height && header.bottom>y) area.top = header.bottom-y+6;
       if (rail?.width && rail.left<x+W) area.right = rail.left-x-6;
@@ -582,7 +628,7 @@ window.TideCamera = (() => {
       update();
     }
     const draggingRobber = () => typeof TidePlacement!=='undefined' && TidePlacement.dragPose?.();
-    const excluded = e => draggingRobber() || e.target.closest('.tb-robber-handle,.boardTop,#ti-panel,input,select,textarea,a,[contenteditable]');
+    const excluded = e => draggingRobber() || e.target.closest('.tb-robber-handle,.boardTop,#ti-panel,#roomChat,input,select,textarea,a,[contenteditable]');
     function point(e) {
       const rect = board.getBoundingClientRect();
       return {x:e.clientX-rect.left-board.clientLeft,y:e.clientY-rect.top-board.clientTop};
@@ -641,7 +687,8 @@ window.TideCamera = (() => {
     };
     for (const [id,fn] of Object.entries(controls)) listen(doc?.getElementById(id) ?? board.querySelector('#'+id),'click',fn);
     listen(board,'keydown',e=>{
-      if (cam.roam || e.ctrlKey || e.metaKey || e.altKey || e.target!==board) return;
+      if (cam.roam || e.ctrlKey || e.metaKey || e.altKey || e.target!==board ||
+          e.defaultPrevented || e.isComposing || textEntry(doc?.activeElement)) return;
       const arrow = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];
       if (arrow) {
         const [x,y] = arrow;

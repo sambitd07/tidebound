@@ -1,0 +1,207 @@
+﻿// Real presence clients on one deterministic clock. The transport runs the
+// worker's pose validator and models its latest-batch storage and cooldown.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const read=file=>fs.readFileSync(__dirname+'/../src/'+file,'utf8');
+const source=read('tide-presence.js'),worker=read('worker.template.js');
+const validate=new Function('requireGame',worker.slice(worker.indexOf('const poseLimits='),worker.indexOf('async function presence('))+';return validatePresence')(assert.ok);
+function simulation(){
+ let now=10000, serial=0;
+ const timers=new Map(), rows=new Map(), calls=[], failures=[];
+ function timer(fn,delay,repeat=false){
+  const id=++serial, ms=Math.max(1,Math.floor(delay));
+  timers.set(id,{fn,at:now+ms,repeat:repeat?ms:0});
+  return id;
+ }
+ async function advance(ms){
+  const end=now+ms;
+  // Let each asynchronous fetch and response.json() resolve before the next tick.
+  for(;;){
+   await new Promise(resolve=>setImmediate(resolve));
+   if(failures.length)throw failures[0];
+   let next;
+   for(const pair of timers)if(pair[1].at<=end&&(!next||pair[1].at<next[1].at))next=pair;
+   if(!next)break;
+   const [id,t]=next;
+   now=t.at;
+   if(t.repeat)t.at+=t.repeat;else timers.delete(id);
+   t.fn();
+  }
+  now=end;
+ }
+ function client(id){
+  const window=new EventTarget(),game=new EventTarget();
+  const document=Object.assign(new EventTarget(),{hidden:false,getElementById:()=>game});
+  const cam={roam:null},state={code:'TEST01',players:[{id:'me'},{id:id==='a'?'b':'a'}]};
+  const c={window,document,state,cam,draws:0,override:null};
+  function fetch(url,opts){
+   const request=JSON.parse(opts.body);
+   try{
+    assert.equal(url,'/catan/api');
+    assert.equal(opts.method,'POST');
+    assert.equal(request.type,'presence');
+    validate(request);
+   }catch(error){failures.push(error);throw error}
+   calls.push({id,now,request,opts});
+   if(c.override)return c.override(request,opts);
+   const {room,frames,leave}=request, key=room+'/'+id;
+   if(leave)rows.delete(key);
+   else if(frames.length){
+    if(now-rows.get(key)?.seq<250)return Promise.resolve(response({peers:[],skipped:true}));
+    rows.set(key,{room,id,frames,seq:now});
+   }
+   const peers=Array.from(rows.values()).filter(row=>row.room===room&&row.id!==id&&now-row.seq<5000)
+    .map(row=>({...row,age:now-row.seq}));
+   return Promise.resolve(response({peers}));
+  }
+  const clear=id=>timers.delete(id);
+  new Function('window','document','cam','state','fetch','performance','setInterval','clearInterval',
+   'setTimeout','clearTimeout','matchMedia','drawBoard',source)(
+    window,document,cam,state,fetch,{now:()=>now},(fn,delay)=>timer(fn,delay,true),clear,
+    timer,clear,()=>({matches:!!c.reduced}),()=>c.draws++);
+  const trigger=(target,name)=>target.dispatchEvent(new Event(name));
+  return Object.assign(c,{
+   enter(x=0){
+    cam.roam={base:[x,.1,1],heading:0,pitch:0,grounded:true,gait:0,sprint:0,slide:0,
+     jumpHeight:0,stridePhase:0,moveForward:0,moveRight:0};
+    trigger(game,'roamchange');
+   },
+   exit(){cam.roam=null;trigger(game,'roamchange')},
+   hide(hidden){document.hidden=hidden;trigger(document,'visibilitychange')},
+   calls:()=>calls.filter(entry=>entry.id===id),
+   peers:window.TidePresence.peers
+  });
+ }
+ return {advance,client,timers,now:()=>now};
+}
+const response=body=>({ok:true,json:async()=>body});
+async function exchange(){
+ const {advance,client,timers}=simulation(),a=client('a'),b=client('b');
+ await advance(100);
+ assert.equal(a.calls().length,0);
+ a.enter();b.enter(1);
+ await advance(1100);
+ assert.equal(a.peers()[0].id,'b');
+ assert.equal(b.peers()[0].id,'a');
+ // Simulate continuous camera changes faster than the network sample rate.
+ for(let i=1;i<=120;i++){
+  Object.assign(a.cam.roam,{base:[i/100,.1,1],gait:1,moveRight:1,stridePhase:i*.04});
+  await advance(16);
+ }
+ const batches=a.calls().filter(c=>c.request.frames.length);
+ assert(batches.length>=4&&batches.length<=9,'bounded request rate');
+ assert(batches.some(c=>c.request.frames.length>=6),'multiple samples per post');
+ for(let i=1;i<batches.length;i++)assert(batches[i].now-batches[i-1].now>=250);
+ const sample=b.peers()[0];
+ assert(sample.x>.35&&sample.x<1.2&&sample.gait===1,'playback follows movement with bounded lag');
+ await advance(6100);
+ assert.equal(b.peers()[0].x,1.2,'heartbeat keeps idle explorer visible');
+ assert(a.calls().some(c=>!c.request.frames.length),'idle read without write');
+ a.exit();
+ assert.deepEqual(a.peers(),[]);
+ const last=a.calls().at(-1),count=a.calls().length;
+ assert(last.request.leave&&last.opts.keepalive);
+ await advance(1100);
+ assert.deepEqual(b.peers(),[]);
+ assert.equal(a.calls().length,count,'no polling after exit');
+ b.exit();
+ await advance(0);
+ assert.equal(timers.size,0);
+}
+async function interpolation(){
+ const {advance,client,now}=simulation(),a=client('a');
+ const key=(x,t,angle)=>({x,y:.1+x*.1,z:1,t,heading:angle,stridePhase:angle,pitch:0,
+  grounded:x===0,gait:x,sprint:x,slide:x,jumpHeight:.1*x,moveForward:x,moveRight:0});
+ const walk={id:'b',age:0,seq:10000,frames:[key(0,0,6.2),key(1,400,.08)]};
+ const invalid=['me','not-in-room'].map(id=>({...walk,id}));
+ a.override=async()=>response({peers:[{...walk,age:now()-walk.seq},...invalid]});
+ a.reduced=true;
+ a.enter();
+ await advance(0);
+ assert.equal(a.peers().length,1);
+ assert(a.draws>0);
+ const points=[];
+ for(let i=0;i<21;i++){await advance(20);points.push(a.peers()[0])}
+ const mid=points.find(p=>p.x>.35&&p.x<.65);
+ assert(mid,'interpolation between samples');
+ assert(Math.abs(Math.sin(mid.heading))<.05&&Math.abs(Math.sin(mid.stridePhase))<.05,'short arc across 2π');
+ for(const k of ['gait','slide','sprint','moveForward'])assert(Math.abs(mid[k]-mid.x)<1e-6);
+ assert(Math.abs(mid.jumpHeight-.1*mid.x)<1e-6);
+ assert(points.every((p,i)=>!i||p.x>=points[i-1].x));
+ await advance(900);
+ assert.equal(a.peers()[0].x,1,'duplicate sequence cannot rewind playback');
+ assert.equal(a.peers()[0].grounded,false);
+ await advance(3800);
+ assert.deepEqual(a.peers(),[],'stale duplicate cannot refresh the lease');
+ a.exit();
+}
+async function lifecycle(){
+ const {advance,client,timers}=simulation(),a=client('a');
+ let resolveOld;
+ a.override=()=>new Promise(resolve=>{resolveOld=resolve});
+ a.enter();
+ const old=a.calls()[0];
+ await advance(950);
+ assert.equal(a.calls().length,1,'only one exchange can be in flight');
+ a.override=null;
+ a.hide(true);
+ assert(old.opts.signal.aborted);
+ assert.equal(a.calls().at(-1).request.leave,true);
+ a.state.code='TEST02';
+ a.hide(false);
+ resolveOld(response({peers:[{id:'b',seq:101,age:0,frames:old.request.frames}]}));
+ await advance(0);
+ assert.deepEqual(a.peers(),[],'ignore late response from prior room');
+ assert.equal(a.calls().at(-1).request.room,'TEST02');
+ a.window.dispatchEvent(new Event('pagehide'));
+ await advance(0);
+ assert(a.calls().at(-1).request.leave);
+ assert.equal(timers.size,0);
+}
+async function offlineExpiry(){
+ const {advance,client,timers}=simulation(),a=client('a');
+ a.reduced=true;
+ a.override=async request=>response({peers:[{id:'b',seq:10000,age:0,frames:request.frames}]});
+ a.enter();
+ await advance(20);
+ assert.equal(a.peers().length,1);
+ const draws=a.draws;
+ a.override=(_,{signal})=>new Promise((_,reject)=>{
+  signal.addEventListener('abort',()=>reject(new Error('Timeout')),{once:true});
+ });
+ await advance(5100);
+ assert(a.calls()[1].opts.signal.aborted,'abort a stalled exchange');
+ assert(a.draws>draws,'reduced-motion view refreshes on offline expiry');
+ assert.deepEqual(a.peers(),[]);
+ a.override=null;
+ a.exit();
+ await advance(0);
+ assert.equal(timers.size,0);
+}
+async function briefMovement(){
+ const {advance,client}=simulation(),a=client('a');
+ a.enter();
+ await advance(1200);
+ a.cam.roam.base[0]=.12;
+ await advance(125);
+ a.cam.roam.base[0]=0;
+ await advance(440);
+ assert(a.calls().some(c=>c.request.frames.some(p=>p.x===.12)),'brief movement during idle polling');
+ a.exit();
+}
+async function retry(){
+ const {advance,client}=simulation(),a=client('a');
+ let tries=0;
+ a.override=async()=>++tries===1?{ok:false}:response({peers:[],skipped:tries===2});
+ a.enter();
+ await advance(800);
+ assert.equal(a.calls().length,1,'back off on error');
+ await advance(1100);
+ assert(tries>=3);
+ assert(a.calls()[2].request.frames.length,'retry pose skipped by rate limit');
+ a.exit();
+}
+(async()=>{
+ await exchange();await interpolation();await lifecycle();await offlineExpiry();await briefMovement();await retry();
+ console.log('Passed live movement batching, interpolation, idle heartbeat, exit, expiry, abort and retry.');
+})().catch(error=>{console.error(error);process.exitCode=1});

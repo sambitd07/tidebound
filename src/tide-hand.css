@@ -1,15 +1,16 @@
 /* Each button stays still as the 3D card lifts and tilts inside it. */
 .handPanel {pointer-events:none}
 #hand {
-  display:flex; align-items:flex-end; justify-content:center; gap:0;
+  display:flex; flex-wrap:wrap; align-items:flex-end; align-content:flex-end; justify-content:center; gap:18px 0;
   width:100%; height:100%; margin:0; padding:0; overflow:visible;
   container-type:inline-size; pointer-events:none; isolation:isolate;
 }
 #hand .th-card {
-  --radius:16px; --half:1.8px;
+  --size:min(102px,96% / var(--slots),39%);
+  --radius:clamp(7px,14%,16px); --half:1.8px;
   --fan:var(--splay);
   position:relative; display:block; flex:none;
-  width:min(19%,102px); height:auto; aspect-ratio:2/3;
+  width:var(--size); height:auto; aspect-ratio:2/3;
   padding:0; margin:0; border:0; border-radius:var(--radius);
   background:none; box-shadow:none; filter:none;
   transform:translateY(calc(var(--drop) - 17%));
@@ -25,7 +26,7 @@
 .th-body,.th-deal { transform-style:preserve-3d }
 .th-body {
   pointer-events:auto;
-  transform:rotateZ(var(--fan)) rotateX(8deg);
+  transform:translateY(calc(-1 * var(--rise))) rotateZ(var(--fan)) rotateX(8deg);
   transition:transform .38s cubic-bezier(.22,.77,.18,1);
 }
 .th-ply {
@@ -48,7 +49,7 @@
 }
 .th-top{top:calc(-1 * var(--half))}.th-bottom{bottom:calc(-1 * var(--half))}
 .th-face,.th-reverse {
-  overflow:hidden; backface-visibility:hidden;
+  container-type:inline-size; overflow:hidden; backface-visibility:hidden;
   box-shadow:inset 0 0 0 1px #6d5435;
 }
 .th-reverse {
@@ -72,11 +73,11 @@
   position:absolute; bottom:3%; left:5%; right:5%; display:grid; place-items:center;
   height:19%; color:#e8dcc7;
   letter-spacing:.018em;text-shadow:0 1px 3px #271a17;
-  font:600 clamp(11px,2.8cqw,16px)/1 var(--serif); text-transform:capitalize;
+  font:600 clamp(10px,15cqw,16px)/1 var(--serif); text-transform:capitalize;
 }
 .th-count {
   position:absolute;top:5%;left:7%; display:grid;place-items:center;
-  width:35%;aspect-ratio:1; border-radius:50%;font:700 clamp(15px,4.2cqw,24px)/1 var(--serif);
+  width:35%;aspect-ratio:1; border-radius:50%;font:700 clamp(12px,23cqw,24px)/1 var(--serif);
   font-variant-numeric:tabular-nums;background:#e8dcc7;color:#24362a;
   box-shadow:0 0 0 1.5px var(--ink-card),0 0 0 2.5px #d4b895,0 3px 6px #281b0faa;
 }
@@ -91,22 +92,65 @@
   border:1px solid #d4b895;box-shadow:0 2px 6px #17271d88;font:700 19px/1 var(--serif);
 }
 .th-delta.th-spent{background:#803f2b}
-.th-empty:not(:hover,:focus-visible) .th-art{filter:saturate(.6) brightness(.89)}
-.th-empty .th-count{background:#293a2b;color:#e8dcc7}
+.th-stack,.th-layer {
+  position:absolute; inset:0; border-radius:inherit;
+}
+.th-stack {transform-style:preserve-3d}
+.th-layer {
+  background:linear-gradient(155deg,#ffe6a8,#9d6f3f 26%,#fed496 54%,#bd8a49 75%,#f8dca0);
+  border:1px solid #634225;
+  box-shadow:inset 0 0 0 1px #ffe8bcad,0 2px 2px #1d120995;
+}
+.th-dev .th-layer {background:linear-gradient(135deg,#eed49b,#af792e 35%,#fee7aa 60%,#ac773b)}
+.th-dev .th-face,.th-reveal .th-face {
+  background:linear-gradient(125deg,#b87c2f 2%,#ffeba7 25%,#bd883d 49%,#fff0b3 75%,#b2772e);
+}
+.th-dev .th-count {color:#ffe7ac;background:#382e4e}
+.th-dev .th-caption,.th-reveal .th-caption {
+  color:#fff0bb; bottom:3%; height:22%; white-space:normal;
+  font-size:clamp(8px,13.2cqw,22px);text-align:center;
+}
+.th-dev[data-card="Road Building"] .th-caption {
+  height:23%; bottom:2%; font-size:clamp(8px,13cqw,14px); line-height:.98; text-wrap:balance;
+}
+.th-reveal .th-caption {font-size:clamp(12px,11.2cqw,21px)}
+.th-ready .th-face {box-shadow:0 0 0 1px #fff4a3,0 0 13px #ffc466bd}
+.th-incoming {visibility:hidden}
+.th-reveal {
+  --radius:21px; --half:2.4px; --ink-card:#352844;
+  position:fixed; z-index:20; pointer-events:none;
+  left:calc((100vw - var(--rail-width) - 2 * var(--edge)) / 2); top:43%;
+  width:min(190px,31dvh); aspect-ratio:2/3;
+  transform:translate(-50%,-50%); perspective:1100px;
+}
+.th-reveal .th-face,.th-reveal .th-reverse {box-shadow:0 12px 40px #140f09ad,0 0 40px #ffce7057}
+.th-reveal .th-art {inset:5px}
+.th-reveal .th-caption {font-weight:700; font-family:var(--serif)}
+.th-reveal .th-gloss {animation:th-sweep 1.25s ease-in-out both}
+@keyframes th-sweep { from,28% {background-position:100% 0} to {background-position:0 0} }
+#game.roaming .th-reveal {display:none}
 #hand .th-card:focus-visible .th-face {outline:3px solid var(--accent); outline-offset:3px}
 #hand .th-card:is(:hover,:focus-visible) .th-body {
-  transform:translate3d(0,calc(-13% - var(--drop)),48px) rotateY(var(--tilt-y,0deg)) rotateX(var(--tilt-x,0deg));
+  transform:translate3d(0,calc(-13% - var(--drop) - var(--rise)),48px) rotateY(var(--tilt-y,0deg)) rotateX(var(--tilt-x,0deg));
   transition-duration:.31s;
 }
 #hand .th-card:active .th-body {transform:translate3d(0,calc(-6% - var(--drop)),17px); transition-duration:.12s}
+/* Keep a second row available when all ten types would make the small
+   hand unreadable. Five full-size hit targets still fit across each row. */
+@container (max-width:535px){
+  #hand .th-card{--size:min(73px,max(18.6%,96% / var(--slots)),33%);--fan:calc(var(--splay)*.55)}
+  #hand .th-card .th-caption{font-size:clamp(8px,14cqw,11px)}
+  #hand .th-dev .th-caption{font-size:clamp(7px,13cqw,10px)}
+  #hand .th-dev[data-card="Road Building"] .th-caption{font-size:clamp(7px,12cqw,9px)}
+}
 @container (max-width:400px){
   #hand .th-card{--radius:12px;--fan:calc(var(--splay)*.68)}
   .th-count{width:39%}
-  .th-caption{font-size:clamp(10px,3.3cqw,13px)}
 }
 @media (prefers-reduced-motion:reduce){
+  .th-reveal .th-gloss{animation:none}
   #hand .th-card * {transition:none}
   #hand .th-card:is(:hover,:focus-visible,:active) .th-body {
-    transform:rotateZ(var(--fan)) rotateX(8deg);
+    transform:translateY(calc(-1 * var(--rise))) rotateZ(var(--fan)) rotateX(8deg);
   }
 }

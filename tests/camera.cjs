@@ -88,13 +88,14 @@ near(cam.zoom,1);
 const stage = new Board();
 stage.clientWidth = 1366;
 stage.clientHeight = 768;
-let hidden = false;
-const game = {classList:{contains:name=>name==='hud-hidden' && hidden}};
+let hidden = false, dockCollapsed=false;
+const game = {classList:{contains:name=>name==='hud-hidden'?hidden:name==='dock-collapsed' && dockCollapsed}};
 const rect = (left,top,width,height) => ({
   getBoundingClientRect:()=>({left:left+11,top:top+21,width,height,right:left+11+width,bottom:top+21+height})
 });
 const layout = {
   'header':rect(0,0,1366,54),
+  '#buildDock':rect(14,60,178,322),
   '#game .side':rect(1038,60,314,694),
   '#game .handPanel':rect(180,620,680,130),
   '#hand .th-card':rect(180,615,102,153),
@@ -109,21 +110,33 @@ const center = () => scene.project(0,0).map((v,i)=>v*(i?7.68:13.66));
 function assertFramed() {
   for (let i=0; i<64; i++) {
     const [px,py]=scene.project(5.15*Math.cos(i),5.15*Math.sin(i));
-    assert(px*13.66>=18 && px*13.66<=1020 && py*7.68>=68 && py*7.68<=572);
+    assert(px*13.66>=216 && px*13.66<=1020 && py*7.68>=68 && py*7.68<=572);
   }
 }
 assertFramed();
 const old = center();
+xy(old,[615,322.26]);
 const sx = scene.sx;
 hidden = true;
 scene.resize(1366,768);
 xy(center(),old);
 const now = performance.now();
 scheduled(now+120);
-assert(center()[0]>old[0] && center()[0]<683);
+assert(center()[0]>old[0] && center()[0]<782);
 scheduled(now+300);
-xy(center(),[683,384]);
-assert(scene.sx < sx);
+xy(center(),[782,old[1]]);
+assert(scene.sx <= sx);
+// H only releases the right rail. The left panel toggles independently.
+// Neither affects the top header or bottom hand.
+dockCollapsed=true;
+scene.resize(1366,768);
+scheduled(performance.now()+300);
+xy(center(),[683,old[1]]);
+hidden=false;
+scene.resize(1366,768);
+scheduled(performance.now()+300);
+xy(center(),[516,old[1]]);
+dockCollapsed=false;
 hidden = false;
 scene.resize(1366,768);
 scheduled(performance.now()+300);
@@ -151,6 +164,10 @@ instant.resize(1366,768);
 near(instant.pitch,originalPitch);
 near(instant.yaw,originalYaw);
 xy(instant.project(0,0).map((v,i)=>v*(i?7.68:13.66)),old);
+stage.ownerDocument.activeElement={closest:s=>s.includes('#roomChat')?{}:null};
+assert(fire(stage,'keydown',{key:'ArrowRight'}));
+near(instant.yaw,originalYaw);
+delete stage.ownerDocument.activeElement;
 const beforeRailScroll=instant.zoom;
 assert(fire(board.querySelector('#zoomOut'),'wheel',{deltaY:150}));
 near(instant.zoom,beforeRailScroll);
@@ -196,6 +213,25 @@ doc.exitPointerLock=()=>{
 global.groundHeight=(x,z)=>Math.hypot(x,z)>2 ? -.21 : .08+.04*x;
 global.terrainHeight=(x,z)=>groundHeight(x,z);
 const walk = window.TideCamera.create(player,()=>walk.resize(800,600));
+// Seat order yields deterministic, distinct positions on a shared approach.
+const spawns=[];
+for(let seat=0;seat<4;seat++) {
+  global.state={players:[0,1,2,3].map(i=>({id:i===seat?'me':String(i)}))};
+  const start=walk.roamSpawn();
+  assert(walk.canStand(start.x,start.z));
+  for (const other of spawns) {
+    const d=Math.hypot(other.x-start.x,other.z-start.z);
+    assert(d>.12 && d<.8);
+  }
+  assert.deepEqual(start,walk.roamSpawn());
+  spawns.push(start);
+}
+const occupied=spawns[3];
+window.TidePresence={peers:()=>[{...occupied,id:'0',y:.08}]};
+const replacement=walk.roamSpawn();
+assert(Math.hypot(replacement.x-occupied.x,replacement.z-occupied.z)>.12);
+delete window.TidePresence;
+delete global.state;
 let time = performance.now();
 function step(frames=1) {
   for(let i=0;i<frames;i++) {
@@ -216,6 +252,23 @@ walk.enterRoam();
 step();
 assert(walking && walk.roam);
 const pos=()=>walk.roam.eye.slice();
+const chatPosition=pos();
+doc.activeElement={closest:selector=>selector.includes('#roomChat')?{}:null};
+for (const code of ['KeyW','KeyC','ArrowRight','Space','Escape']) assert(key(code));
+step(12);
+assert.deepEqual(pos(),chatPosition);
+assert(walk.roam.grounded);
+delete doc.activeElement;
+const originalApproach=walk.roam.base.slice();
+const overlap=([x,y,z])=>[{id:'other',x,y,z}];
+walk.avoidSpawnOverlap(overlap(originalApproach));
+step();
+assert(Math.hypot(originalApproach[0]-pos()[0],originalApproach[2]-pos()[2])>.14);
+const relocated=walk.roam.base.slice();
+walk.avoidSpawnOverlap(overlap(relocated));
+assert.deepEqual(walk.roam.base,relocated);
+walk.exitRoam();step();
+walk.enterRoam();step();
 const length=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
 const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
 const start=pos();
@@ -227,6 +280,8 @@ near(dot(forward,up),0);
 assert(!key('KeyW'));
 step(48);
 const normal=pos();
+walk.avoidSpawnOverlap(overlap(walk.roam.base));
+assert.deepEqual(normal,pos(),'a late peer update cannot move a walking player');
 assert(length(start,normal)>.1);
 key('ShiftLeft');
 step(48);
@@ -248,7 +303,7 @@ assert(!key('Escape'));
 step();
 assert(!walking && !walk.roam);
 xy(walk.project(1,1),beforeWalk);
-assert.equal(notifications,2);
+assert.equal(notifications,4);
 assert(key('KeyW'));
 walk.enterRoam();
 step();
@@ -597,4 +652,4 @@ step();
 assert(!runner.roam && lockFailures===2);
 runner.dispose();
 
-console.log('Tidebound strategy camera, HUD, pointer lock, sprint, jump, slide and object collisions passed.');
+console.log('Tidebound camera, independent panels, chat focus, spawn spacing, movement and collision tests passed.');

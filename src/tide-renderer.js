@@ -3,7 +3,7 @@ struct Camera {
  bounds:vec4f, eye:vec4f, dieA:vec4f, dieB:vec4f,
  sun:vec4f, ambient:vec4f, direct:vec4f, weather:vec4f,
  walk:vec4f, right:vec4f, up:vec4f, forward:vec4f,
- lights:array<vec4f,32>, walkers:array<vec4f,7>, carry:vec4f
+ lights:array<vec4f,32>, walkers:array<vec4f,7>, carry:vec4f, sails:array<vec4f,9>
 }
 @group(0) @binding(0) var<uniform> cam:Camera;
 @group(0) @binding(1) var relief:texture_2d<f32>;
@@ -487,19 +487,22 @@ function bakeShadows(mesh,heights){
 // Group nearby triangles once. The software camera can reject whole
 // stands of trees and fields behind the viewer before animating vertices.
 const batchLength=30*96;
-let batches=[];
+let batches=[],sailingMask=0;
 function boundsFor(mesh){
  const groups=[];
  for(let i=0;i<mesh.length;i+=batchLength){
   let x=Infinity,y=Infinity,z=Infinity,a=-Infinity,b=-Infinity,c=-Infinity;
   const end=Math.min(mesh.length,i+batchLength);
+  let ships=0;
   for(let j=i;j<end;j+=stride){
+   if(mesh[j+7]<=-26)ships|=1<<Math.floor((-mesh[j+7]-26)/20);
    x=Math.min(x,mesh[j]);a=Math.max(a,mesh[j]);
    y=Math.min(y,mesh[j+1]);b=Math.max(b,mesh[j+1]);
    z=Math.min(z,mesh[j+2]);c=Math.max(c,mesh[j+2])
   }
+  // A ship can leave its home dock. Its static bounds cannot reject the moving hull.
   const radius=Math.hypot(a-x,b-y,c-z)/2+.23;
-  groups.push([(a+x)/2,(b+y)/2,(c+z)/2,radius])
+  groups.push([(a+x)/2,(b+y)/2,(c+z)/2,radius,ships])
  }
  return groups
 }
@@ -519,6 +522,7 @@ function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
  const slopeX=width/(2*focal),slopeY=height/(2*focal);
  const marginX=Math.hypot(1,slopeX),marginY=Math.hypot(1,slopeY);
  function outside(group){
+  if(group[4]&sailingMask)return false;
   const {eye,right,up,forward}=roam;
   const x=group[0]-eye[0],y=group[1]-eye[1],z=group[2]-eye[2],r=group[3];
   const d=x*forward[0]+y*forward[1]+z*forward[2];
@@ -558,7 +562,8 @@ function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
  }
  for(let i=0;i<mesh.length;i+=stride*3){
   if(cull&&i%batchLength===0&&outside(batches[i/batchLength])){i+=batchLength-stride*3;continue}
-  if(mesh[i+6]<0||(solidsOnly&&(mesh[i+7]===-10||mesh[i+7]===-1)))continue;
+  // Moving boats must not leave static shadows at their berths.
+  if(mesh[i+6]<0||(atlas&&mesh[i+7]<=-26)||(solidsOnly&&(mesh[i+7]===-10||mesh[i+7]===-1)))continue;
   let dx=0,dz=0,lift=0,rise=1;
   if(!atlas&&mesh[i+7]>0&&!calm.matches){
    const t=bound((time-mesh[i+7])*1.65,0,1),ease=t*t*(3-2*t);
@@ -570,7 +575,7 @@ function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
    let x=mesh[o]+dx,y=.11+(mesh[o+1]-.11)*rise+lift,z=mesh[o+2]+dz;
    if(!atlas&&tag<=-10){
     const deform=tag<=-20?lifeMotion:vegetationMotion;
-    [x,y,z]=deform(x,y,z,tag,mesh[o+8],mesh[o+9],motionTime,cam.weather[2])
+    [x,y,z]=deform(x,y,z,tag,mesh[o+8],mesh[o+9],motionTime,cam.weather[2],cam.sails)
    }
    if(roam){
     const {eye,right,up,forward}=roam;
@@ -655,7 +660,9 @@ const stageTime=()=>performance.now()/1000;
 const worldStart=stageTime();
 const actorStart=48+4*32;
 const carryStart=actorStart+4*7;
-const cameraData=new Float32Array(carryStart+4);
+const sailStart=carryStart+4;
+const cameraData=new Float32Array(sailStart+4*9);
+cam.sails=cameraData.subarray(sailStart);
 let playerMesh,bodyMesh,playerBuffer,bodyBuffer;
 const bridges=[];
 // Traverse planks at deck height, with a short smooth step up at the sides.
@@ -680,7 +687,7 @@ function samplePlayers(time){
  const clock=calm.matches?0:time;
  playerMesh=tidePlayerMesh(clock,state,cam);
  bodyMesh=tideBodyMesh(clock,state,cam);
- cameraData.fill(0,actorStart);
+ cameraData.fill(0,actorStart,carryStart);
  const [x,,z]=cam.roam.eye;
  cameraData.set([x,walkSurface(x,z),z,.0185],actorStart);
  const feet=tidePlayerShadows();
@@ -730,7 +737,7 @@ function clearRobberDrag(index){
  redrawDrag()
 }
 function sampleRobber(time){
- cameraData.fill(0,carryStart);
+ cameraData.fill(0,carryStart,sailStart);
  heldMesh=null;
  if(cam.roam){cameraData[carryStart+3]=-(cam.roam.jumpHeight||0);return}
  if(!robberDrag)return;
@@ -761,7 +768,10 @@ function sampleWorld(time){
  cameraData.set(cam.weather,28);
  fireMesh=tideFireMesh(sceneSeconds,state,cam);
  samplePlayers(time);
- sampleRobber(time)
+ sampleRobber(time);
+ cam.sails.set(tideSailUniforms(sceneSeconds,state,cam));
+ sailingMask=0;
+ for(let id=0;id<9;id++)if(cam.sails[id*4+3])sailingMask|=1<<id
 }
 let diceBuffer,rollMesh=null,rollBodies=[],rollLayer,rollDepth,rollPixels;
 const maskedTokens=new Set();
@@ -774,7 +784,7 @@ let sweptHeights,propHeights,robberHop;
 function addSolids(grid,mesh){
  raster(mesh,grid,atlasSize,atlasSize,null,0,null,true);
  for(let i=0;i<mesh.length;i+=stride){
-  if(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+6]<0)continue;
+  if(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+7]<=-26||mesh[i+6]<0)continue;
   const u=Math.floor((mesh[i]+6)*atlasSize/12);
   const v=Math.floor((mesh[i+2]+6)*atlasSize/12);
   if(u<0||v<0||u>=atlasSize||v>=atlasSize)continue;
@@ -923,7 +933,7 @@ function rebuildScene(board){
   bridges.push([a.x,a.y,dx,dz,1/(dx*dx+dz*dz)])
  }
  const roadsEnd=verts.length;
- cameraData.fill(0,48);
+ cameraData.fill(0,48,actorStart);
  let lightIndex=48;
  for(const [i,s] of Object.entries(state.sites)){
   born=animate&&previousState.sites[i]?.level!==s.level?now:0;
@@ -1150,7 +1160,7 @@ function drawRoamLandscape(pass,roam){
  const size=batchLength/stride;
  let start=0;
  for(let i=0;i<batches.length-1;i++){
-  if(visible(batches[i]))continue;
+  if((batches[i][4]&sailingMask)||visible(batches[i]))continue;
   if(start<i)pass.draw((i-start)*size,1,start*size);
   start=i+1
  }
