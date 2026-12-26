@@ -309,7 +309,8 @@ async function test(saved) {
     get('name').value = 'Avery';
     await click('create', 'create');
     assert.equal(w.localStorage.getItem('tideRoom'), game.code);
-    assert.equal(all('#scores,.ti-score,.ti-balance').length,0);
+    assert.equal(all('#scores .ti-score').length,5);
+    assert.equal(+all('#scores .ti-balance b')[0].textContent,game.board.scores.overall);
     assert.deepEqual(all('#buildDock button').map(b=>b.querySelectorAll('.resourceIcon').length),[2,4,2,3]);
     assert(get('railBody'), 'controls have an independent scroller');
     const glassActive = () => get('game').classList.contains('gpu-glass');
@@ -364,6 +365,7 @@ async function test(saved) {
     assert(get('ti-panel').hidden);
     await click('reroll', 'reroll');
     assert.equal(game.board.variant, 2);
+    assert.equal(+all('#scores .ti-balance b')[0].textContent,game.board.scores.overall);
     await click('leave');
     railMounted = false;
     assert.equal(w.localStorage.getItem('tideRoom'), null);
@@ -373,6 +375,7 @@ async function test(saved) {
     await click('join', 'join');
     await click('start', 'start');
     assert.equal(game.phase, 'found');
+    assert.equal(get('scores').childElementCount,0,'clear map ratings when setup starts');
     assert.equal(all('.tb-camp').length, 54);
     const nearest = list => list.sort((a,b) => score(a)-score(b))[0];
     const score = el => Math.hypot(parseFloat(el.style.left)-50,parseFloat(el.style.top)-50);
@@ -477,6 +480,7 @@ async function test(saved) {
     dice.push(1, 3);
     await click('roll', 'roll');
     assert.equal(game.phase, 'build');
+    assert.equal(get('scores').childElementCount,0,'keep map ratings out of play');
     assert.deepEqual(game.dice, [2, 4]);
     assert.deepEqual(all('.tb-cube').map(c => c.firstElementChild.children.length), game.dice);
     assert.equal(get('diceStage').dataset.phase, undefined);
@@ -587,6 +591,7 @@ async function test(saved) {
     await settle();
     assert.deepEqual(calls.slice(beforeDrag).map(a=>a.type),['move']);
     assert.equal(game.phase, 'build');
+    assert.equal(get('scores').childElementCount,0,'keep map ratings out of play');
     await settle();
     const crossfade = w.TideMusic.status();
     assert.notEqual(crossfade.target, 'robber_ominous');

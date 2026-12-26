@@ -158,7 +158,7 @@ body.playing #roomLabel{margin-right:6px}
 #railBody:focus-visible{outline:1px solid #fff9;outline-offset:-4px}
 #railBody>.panel{border-top:1px solid var(--line)}
 .side .panel .bar{gap:6px}
-.side h2,.side #turnStatus{
+.side h2,.side #turnStatus,.side .ti-balance b{
  color:var(--ink);font:600 17px/1.2 var(--sans);letter-spacing:-.025em
 }
 .side .bar>svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none;opacity:.95;filter:drop-shadow(0 1px 2px #140d0755)}
@@ -172,19 +172,19 @@ body.playing #roomLabel{margin-right:6px}
 .side .player[aria-current=true] .dot{box-shadow:0 0 0 2px #271e1547,0 0 0 3px #fff6d5ed}
 .side .tradebox{background:#22190f2b;border-color:#fff6e35c}
 .side #bank>span:last-child:not(.td-good){display:none}
-.side button{
+.side button:not(.ti-score){
  color:var(--ink);font:600 13px/1.25 var(--sans);text-shadow:inherit;
  border-radius:18px;border:1px solid #fff8eb42;background:#ffffff16;
  box-shadow:inset 0 1px 1px #ffffff14;
  transition:background-color .22s ease,box-shadow .25s ease,transform .32s cubic-bezier(.22,1.65,.48,1);
 }
-.side button:disabled{opacity:1;color:#f3f1ebe0;border-color:#fff9ea26;background:#241c1123;box-shadow:none}
+.side button:not(.ti-score):disabled{opacity:1;color:#f3f1ebe0;border-color:#fff9ea26;background:#241c1123;box-shadow:none}
 .side button:disabled small{opacity:.84}
-.side button:enabled:hover{
+.side button:not(.ti-score):enabled:hover{
  filter:none;transform:translateY(-1px) scale(1.012);background-color:#ffffff2e;
  box-shadow:inset 0 1px 2px #fff5,0 2px 6px #20150830;
 }
-.side button:enabled:active{transform:scale(.965);transition-duration:.095s}
+.side button:not(.ti-score):enabled:active{transform:scale(.965);transition-duration:.095s}
 .side button.primary:enabled,.side button.chosen:enabled,.side #cards button.primary{
  background:linear-gradient(160deg,#fff9ea,#ffdfa2);color:#372306;text-shadow:none;
  border-color:#fff4d2;box-shadow:inset 0 1px 2px #fff9,0 2px 7px #25180b33;
@@ -195,7 +195,7 @@ body.playing #roomLabel{margin-right:6px}
  #game .side::before,#game .side::after{display:none}
  #railBody{mask-image:none}
 }
-@media(prefers-reduced-motion:reduce){.side button:enabled:is(:active,:hover){transform:none}}
+@media(prefers-reduced-motion:reduce){.side button:not(.ti-score):enabled:is(:active,:hover){transform:none}}
 #notice{font-size:12px;line-height:1.38;color:#d7decb;margin-top:7px;overflow-wrap:anywhere}
 #notice button{padding:4px 9px;margin-left:8px;font-size:12px}
 .turnButtons{margin-top:9px}
@@ -203,6 +203,9 @@ body.playing #roomLabel{margin-right:6px}
 .command{order:2}.ledger{order:1}.hold{order:3}.crew{order:4}.island{order:5}.log{order:6}
 #game[data-phase=lobby] .crew{order:-2}
 #game[data-phase=lobby] .island{order:-1}
+#scores{font-size:12px;margin-top:10px}
+.side .ti-track{background:#30231850;box-shadow:inset 0 1px 2px #20171045}
+.side .ti-track i{background:linear-gradient(100deg,#ffdc99,#fff7da)}
 #game[data-phase=lobby] .hold{display:none}
 #game:not([data-phase=lobby]) .island{display:none}
 #bank{margin-top:8px}
@@ -389,7 +392,7 @@ body.playing #roomLabel{margin-right:6px}
 </section>
 <div id="railBody" role="region" tabindex="0" aria-label="Game details and actions">
 <section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
-<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div></section>
+<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><div id="scores"></div></section>
 <section class="panel ledger"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><h2 id="turnLabel">This turn</h2><span class="kicker" id="turnPhase"></span></div><div id="transcript" class="feed" role="log" aria-live="polite"></div><div id="offers"></div><details id="lastTurn"><summary>Previous turn</summary><div class="feed" id="previousTurn"></div></details></section>
 <section class="panel hold"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10M14 8v6m-3-3h6"/></svg><h2>Cards &amp; bank</h2><div id="handCount" class="muted"></div></div><div id="cards"></div><div id="bank" class="muted"></div></section>
 <section class="panel log"><details style="margin:0"><summary>Game history</summary><div id="feed" class="feed"></div></details></section>
@@ -865,6 +868,11 @@ function render(){
  $('start').classList.toggle('hidden',!lobby||!host);$('start').disabled=players.length<2;
  $('reroll').hidden=!lobby||!host;
  $('islandLabel').textContent='Island '+board.variant;
+ const scores=$('scores'), mapKey=lobby?state.code+'-'+board.variant:'';
+ if(scores.dataset.map!==mapKey){
+  scores.innerHTML=lobby?TideInspector.scores(board):'';
+  scores.dataset.map=mapKey;
+ }
  TideInspector.update(state);
  showCrew(lobby);
  $('round').textContent=lobby?'Lobby':phase==='finished'?'Final standings':phase.startsWith('found')?'Settlement setup':'Round '+state.round;

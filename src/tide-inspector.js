@@ -13,6 +13,19 @@ function icon(kind){
  const i=Number.isInteger(kind)?kind:kinds.indexOf(String(kind).toLowerCase());
  return pictures[i]?'<svg aria-hidden="true" class="ti-icon" viewBox="0 0 32 32">'+pictures[i]+'</svg>':'';
 }
+const metrics=[
+ ['probability','Roll odds','Compares production odds at intersections of three productive tiles.'],
+ ['resources','Resource yield','Compares average yield per tile across the five resources.'],
+ ['numbers','Number spread','Rewards spacing between matching numbers and rolls with similar odds.'],
+ ['clustering','Terrain mix','Rewards layouts with fewer adjacent tiles of the same terrain.'],
+ ['ports','Port placement','Rewards spacing between generic ports and distance between specialized ports and their own resources.']
+];
+function scores(board){
+ if(!board?.scores)return '';
+ const value=k=>Math.min(100,Math.max(0,Math.round(board.scores[k])||0));
+ return '<div class="ti-balance"><strong>Map balance</strong><span><b>'+value('overall')+'</b> / 100</span></div>'+
+ metrics.map(([k,label,tip])=>'<button type="button" class="ti-score" data-tip="'+tip+'" aria-label="'+label+', '+value(k)+' out of 100. '+tip+'"><span>'+label+'</span><span class="ti-track"><i style="width:'+value(k)+'%"></i></span><b>'+value(k)+'</b></button>').join('');
+}
 let s,panel,opener,tip,anchor,timer,selected=-1,last='';
 const tile=i=>s?.board?.tiles?.[i];
 const escape=name=>String(name).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -145,6 +158,6 @@ document.addEventListener('keydown',e=>{
 },true);
 window.addEventListener('scroll',hideTip,true);
 window.addEventListener('resize',hideTip);
-window.TideInspector={update,inspectTile,icon,close};
+window.TideInspector={update,inspectTile,icon,scores,close};
 window.inspectTile=inspectTile;
 })();
