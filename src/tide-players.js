@@ -185,25 +185,167 @@ const tidePlayerMesh = (() => {
       round(face,eyeX+ux*8.5,eyeY+uy*8.5*blink,eyeZ+uz*8.5,
         4.35,4.55*blink,2.45,'#172024',9,5);
     }
+    return face(0,163,0);
   }
 
   function mesh(time,s,cam) {
     shadows.length=0;
-    if(!cam.roam || !s?.players?.length) return null;
+    if(!cam.roam || !s?.players?.length){window.TidePlayerTags.clear();return null}
     const peers=window.TidePresence?.peers()||[];
-    if(!peers.length)return null;
+    if(!peers.length){window.TidePlayerTags.clear();return null}
     const quiet=typeof calm!=='undefined'&&calm.matches;
+    const heads=[];
     cursor=0;
     for(const [seat,player] of s.players.entries()){
       if(player.id==='me'||shadows.length===3)continue;
       const p=peers.find(peer=>peer?.id===player.id);
       if(!p||![p.x,p.y,p.z].every(Number.isFinite))continue;
       shadows.push([p.x,p.y,p.z,57*unit]);
-      portrait(p,seat,player.color,quiet?1:time);
+      const head=portrait(p,seat,player.color,quiet?1:time);
+      heads.push({player,pose:p,head});
     }
+    window.TidePlayerTags.update(heads,cam.roam);
     return cursor?output.subarray(0,cursor):null;
   }
   mesh.shadows=shadows;
   return mesh;
 })();
 function tidePlayerShadows(){return tidePlayerMesh.shadows}
+
+
+// Unscaled, integer-aligned labels stay crisp even when the 3D target is
+// rendered below the display resolution. Names always come from the roster.
+window.TidePlayerTags=(()=>{
+  const labels=new Map();
+  let visibleCount=0,moving=false;
+  // Each row is a five-bit ink mask. Trim empty columns for narrow letters.
+  const glyphs={
+    A:[14,17,17,31,17,17,17],B:[30,17,17,30,17,17,30],C:[15,16,16,16,16,16,15],
+    D:[30,17,17,17,17,17,30],E:[31,16,16,30,16,16,31],F:[31,16,16,30,16,16,16],
+    G:[15,16,16,19,17,17,15],H:[17,17,17,31,17,17,17],I:[14,4,4,4,4,4,14],
+    J:[7,2,2,2,2,18,12],K:[17,18,20,24,20,18,17],L:[16,16,16,16,16,16,31],
+    M:[17,27,21,21,17,17,17],N:[17,25,25,21,19,19,17],O:[14,17,17,17,17,17,14],
+    P:[30,17,17,30,16,16,16],Q:[14,17,17,17,21,18,13],R:[30,17,17,30,20,18,17],
+    S:[15,16,16,14,1,1,30],T:[31,4,4,4,4,4,4],U:[17,17,17,17,17,17,14],
+    V:[17,17,17,17,17,10,4],W:[17,17,17,21,21,27,17],X:[17,17,10,4,10,17,17],
+    Y:[17,17,10,4,4,4,4],Z:[31,1,2,4,8,16,31],
+    a:[0,0,14,1,15,17,15],b:[16,16,30,17,17,17,30],c:[0,0,15,16,16,16,15],
+    d:[1,1,15,17,17,17,15],e:[0,0,14,17,31,16,15],f:[3,4,4,15,4,4,4],
+    g:[0,0,15,17,17,15,1,14],h:[16,16,30,17,17,17,17],i:[4,0,12,4,4,4,14],
+    j:[2,0,6,2,2,2,2,12],k:[16,16,18,20,24,20,18],l:[12,4,4,4,4,4,2],
+    m:[0,0,26,21,21,21,21],n:[0,0,30,17,17,17,17],o:[0,0,14,17,17,17,14],
+    p:[0,0,30,17,17,30,16,16],q:[0,0,15,17,17,15,1,1],r:[0,0,11,12,8,8,8],
+    s:[0,0,15,16,14,1,30],t:[0,8,30,8,8,8,6],u:[0,0,17,17,17,17,15],
+    v:[0,0,17,17,17,10,4],w:[0,0,17,17,21,21,10],x:[0,0,17,10,4,10,17],
+    y:[0,0,17,17,17,15,1,14],z:[0,0,31,2,4,8,31],
+    0:[14,17,19,21,25,17,14],1:[4,12,4,4,4,4,14],2:[14,17,1,2,4,8,31],
+    3:[30,1,1,14,1,1,30],4:[2,6,10,18,31,2,2],5:[31,16,16,30,1,1,30],
+    6:[14,16,16,30,17,17,14],7:[31,1,2,4,8,8,8],8:[14,17,17,14,17,17,14],
+    9:[14,17,17,15,1,1,14],'-':[0,0,0,31],'.':[0,0,0,0,0,0,4],
+    '_':[0,0,0,0,0,0,31],"'" :[4,4,8],'!':[4,4,4,4,4,0,4],' ':[]
+  };
+  function pixelText(label,name){
+    label.textContent=name;
+    const letters=Array.from(name,c=>glyphs[c]);
+    if(!letters.every(Boolean))return;
+    const bitmap=window.document.createElement('canvas');
+    const ctx=bitmap.getContext?.('2d');
+    if(!ctx)return;
+    let cursor=0;
+    const dots=[];
+    for(const rows of letters){
+      const mask=rows.reduce((v,b)=>v|b,0);
+      if(!mask){cursor+=4;continue}
+      for(let bit=16;bit;bit>>=1){
+        if(bit>mask)continue;
+        for(let y=0;y<rows.length;y++)if(rows[y]&bit)dots.push([cursor,y]);
+        cursor++;
+        if(!(mask&(bit-1)))break;
+      }
+      cursor++;
+    }
+    bitmap.width=cursor*2;
+    bitmap.height=18;
+    ctx.fillStyle='#151416';
+    for(const [x,y] of dots)ctx.fillRect(2*x+2,2*y+2,2,2);
+    ctx.fillStyle='#fff';
+    for(const [x,y] of dots)ctx.fillRect(2*x,2*y,2,2);
+    bitmap.setAttribute('aria-hidden','true');
+    label.classList.add('tide-name-pixels');
+    label.append(bitmap);
+  }
+  function clear(){
+    for(const label of labels.values())label.el.remove();
+    labels.clear();
+    visibleCount=0;
+    moving=false;
+  }
+  const motionFields=['x','y','z','heading','pitch','gait','sprint','slide','jumpHeight','stridePhase'];
+  function update(heads,view){
+    const board=window.document?.getElementById('board');
+    if(!board||!heads.length||!view?.forward)return clear();
+    const w=board.clientWidth,h=board.clientHeight;
+    const {eye,right,up,forward,tanHalfFov}=view;
+    const focal=h/(2*tanHalfFov);
+    const placed=[];
+    moving=false;
+    for(const [id,label] of labels){
+      if(!heads.some(item=>item.player.id===id)){
+        label.el.remove();labels.delete(id);
+      }
+    }
+    // Sort front to back so stacked names never obscure a nearer explorer.
+    for(const item of heads){
+      const [x,y,z]=item.head;
+      const dx=x-eye[0],dy=y-eye[1],dz=z-eye[2];
+      const dot=v=>dx*v[0]+dy*v[1]+dz*v[2];
+      item.depth=dot(forward);
+      item.side=dot(right);item.rise=dot(up);
+      item.distance=Math.hypot(dx,dy,dz);
+    }
+    heads.sort((a,b)=>a.depth-b.depth);
+    for(const {player,pose,head,depth,side,rise,distance} of heads){
+      let label=labels.get(player.id);
+      if(label&&label.name!==player.name){
+        label.el.remove();labels.delete(player.id);label=null;
+      }
+      if(typeof player.name!=='string'||!player.name.trim())continue;
+      const px=w/2+side*focal/depth;
+      const py=h/2-rise*focal/depth;
+      if(!(depth>.019&&distance<4&&px>0&&px<w&&py>0&&py<h)||
+          (typeof tideTagOccluded==='function'&&tideTagOccluded(eye,head))){
+        if(label)label.el.hidden=true;
+        continue;
+      }
+      if(!label){
+        const el=window.document.createElement('span');
+        el.className='tide-name-tag';
+        el.dir='auto';
+        pixelText(el,player.name);
+        board.append(el);
+        label={el,name:player.name,width:el.offsetWidth,height:el.offsetHeight};
+        labels.set(player.id,label);
+      }
+      // Project the upper tangent of the animated head, including steep
+      // look-down views. The crown stays clear of the bottom of the text.
+      const r=.011,edge=(rise*depth+r*Math.sqrt(depth*depth+rise*rise-r*r))/(depth*depth-r*r);
+      const x=Math.round(px-label.width/2),y=Math.round(h/2-focal*edge-label.height-5);
+      const end=x+label.width,bottom=y+label.height;
+      if(x<4||end>w-4||y<4||bottom>h-4||
+          placed.some(a=>x<a.end+2&&end>a.x-2&&y<a.bottom+2&&bottom>a.y-2)){
+        label.el.hidden=true;
+        continue;
+      }
+      if(!label.last||label.el.hidden||motionFields.some(k=>Math.abs(label.last[k]-pose[k])>.00001))moving=true;
+      label.last=pose;
+      label.el.style.transform='translate('+x+'px,'+y+'px)';
+      label.el.hidden=false;
+      placed.push({x,y,end,bottom});
+    }
+    if(visibleCount!==placed.length)moving=true;
+    visibleCount=placed.length;
+  }
+  window.addEventListener?.('pagehide',clear);
+  window.document?.getElementById('game')?.addEventListener('roamchange',clear);
+  return {clear,update,get visibleCount(){return visibleCount},get moving(){return moving}};
+})();

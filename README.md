@@ -21,7 +21,7 @@ Your hand shows a stack for each resource or development card you hold. Select a
 
 ## Explore
 
-Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Escape returns to the board. Players in Explore share movement with others exploring the same room. Leaving Explore removes your character. Disconnected characters expire after a few seconds. Use **Guide** for the board rules.
+Choose **Explore** to enter fullscreen. Move with WASD, look with the mouse, hold Shift to sprint and hold C while moving to slide. Press Space to jump, including mid-slide. Escape returns to the board. Players in Explore share movement and display their names to others exploring the same room. Direct WebRTC connections can reveal network addresses to other explorers. The game uses Cloudflare STUN for connection discovery and falls back to the room server if a direct connection fails. No camera or microphone is requested. Leaving Explore removes your character. Disconnected characters expire after a few seconds. Use **Guide** for the board rules.
 
 ## Tests
 

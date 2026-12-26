@@ -318,6 +318,7 @@ body.playing #roomLabel{margin-right:6px}
 <!-- include tide-dialogs.css -->
 <!-- include tide-dice.css -->
 <!-- include tide-hand.css -->
+<!-- include tide-players.css -->
 <!-- include tide-chat.css -->
 </head><body>
 <header>
@@ -403,7 +404,7 @@ body.playing #roomLabel{margin-right:6px}
 <dialog id="chooseDialog" aria-labelledby="chooseHeading"><div class="bar"><h2 id="chooseHeading"></h2><button data-close aria-label="Close resource selection"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="chooseHint"></p><div id="quantities"></div><button id="confirmChoice" class="primary">Confirm</button><div class="err" id="choiceError" role="alert"></div></dialog>
 <dialog id="guide" aria-label="Island guide"><div class="bar"><h2>Island guide</h2><button data-close aria-label="Close guide"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 <h3>Explore the island</h3><p>Press H or use the right arrow tab to collapse or reopen the sidebar. The left tab controls the build panel. Scroll the right panel to see player details and turn history. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
-<h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C while moving to slide, then release to stop sliding. Press Space to jump, even during a slide. Press Escape to return to the board. Live play continues while you explore.</p><p>The island cycles through day and night. Weather changes as you play.</p>
+<h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C while moving to slide, then release to stop sliding. Press Space to jump, even during a slide. Press Escape to return to the board. Live play continues while you explore.</p><p>Other explorers see your name and movement. Direct connections can share your network address with them. If a direct connection fails, movement goes through the game server.</p><p>The island cycles through day and night. Weather changes as you play.</p>
 <h3>Found your settlements</h3><p>Place a settlement and a connected road, then repeat in reverse player order. Your second settlement supplies one good from each neighboring productive tile.</p>
 <h3>Collect and trade</h3><p>Roll the dice. Matching tiles pay one good per settlement and two per city. A seven makes anyone holding over seven goods discard half, rounded down. Drag the robber to another tile or select its number. This blocks production there. Choose a player if prompted to take one random good.</p>
 <p>Offer trades to players or exchange goods with the bank. A settlement at a port unlocks its lower rate. Select a good in your hand to set the bank offer.</p>
@@ -931,6 +932,7 @@ function render(){
 <!-- include tide-placement.js -->
 <!-- include tide-dice.js -->
 <!-- include tide-fire.js -->
+<!-- include tide-realtime.js -->
 <!-- include tide-presence.js -->
 <!-- include tide-players.js -->
 <!-- include tide-body.js -->

@@ -62,7 +62,7 @@ const server = createServer(async (req, res) => {
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
-        if ((size += chunk.length) > 32768) return res.writeHead(413).end();
+        if ((size += chunk.length) > (req.url === '/catan/api' ? 98304 : 32768)) return res.writeHead(413).end();
         chunks.push(chunk);
       }
       options.body = Buffer.concat(chunks);

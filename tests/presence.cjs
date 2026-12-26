@@ -74,10 +74,10 @@ async function test(){
   assert.deepEqual(await post(b),{peers:[]});
   assert.deepEqual(await post(a,walk),{peers:[]});
   const first=now;
-  now+=125;
-  assert.deepEqual(await post(b),{peers:[{id,frames:walk,seq:first,age:125}]});
+  now+=139;
+  assert.deepEqual(await post(b),{peers:[{id,frames:walk,seq:first,age:139}]});
   assert.deepEqual(await post(a,[pose(0,1)]),{peers:[],skipped:true});
-  now+=125;
+  now+=1;
   const racing=await Promise.all([post(a,[pose(0,2)]),post(a,[pose(0,3)])]);
   assert.equal(racing.filter(r=>r.skipped).length,1);
   const seen=(await post(c,[pose(0)])).peers;
@@ -98,7 +98,7 @@ async function test(){
   await post(a,[],{leave:true});
   assert.deepEqual((await post(b)).peers.map(p=>p.id),[(await (await poll()).json()).players[2].id]);
   assert.equal((await post(a,walk)).skipped,true);
-  now+=250;
+  now+=140;
   assert.equal((await post(a,walk)).skipped,undefined);
   now+=4999;
   assert.deepEqual((await post(b)).peers,[{id,frames:walk,age:4999,seq:now-4999}]);

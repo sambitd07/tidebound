@@ -502,7 +502,7 @@ function boundsFor(mesh){
   }
   // A ship can leave its home dock. Its static bounds cannot reject the moving hull.
   const radius=Math.hypot(a-x,b-y,c-z)/2+.23;
-  groups.push([(a+x)/2,(b+y)/2,(c+z)/2,radius,ships])
+  groups.push([(a+x)/2,(b+y)/2,(c+z)/2,radius,ships,y,b])
  }
  return groups
 }
@@ -679,8 +679,52 @@ function walkSurface(x,z){
  }
  return y
 }
+// Nameplates live in the overlay, so test the same line of sight in both
+// renderers. Reuse the mesh batches to avoid reading back the GPU depth
+// buffer. Triangles preserve openings under tree crowns and between piers.
+let pieceBatches=[];
+function tideTagOccluded(origin,target){
+ const [x,y,z]=origin,dx=target[0]-x,dy=target[1]-y,dz=target[2]-z;
+ const length2=dx*dx+dy*dy+dz*dz;
+ if(!(length2>0))return true;
+ const near=.0045/Math.sqrt(length2),low=Math.min(y,target[1]),high=Math.max(y,target[1]);
+ function blocked(mesh,groups){
+  for(let g=0;g<groups.length;g++){
+   const group=groups[g];
+   if(group[5]>high||group[6]<low)continue;
+   const a=group[0]-x,b=group[1]-y,c=group[2]-z;
+   const t=bound((a*dx+b*dy+c*dz)/length2,0,1);
+   const rx=a-t*dx,ry=b-t*dy,rz=c-t*dz;
+   if(rx*rx+ry*ry+rz*rz>group[3]*group[3])continue;
+   const end=Math.min(mesh.length,(g+1)*batchLength);
+   for(let i=g*batchLength;i<end;i+=3*stride){
+    // Keep windblown grass, moving animals and sails from flickering tags.
+    const tag=mesh[i+7];
+    if(mesh[i+6]<0||tag===-10||tag===-12||tag<=-20)continue;
+    const j=i+stride,k=j+stride;
+    const ux=mesh[j]-mesh[i],uy=mesh[j+1]-mesh[i+1],uz=mesh[j+2]-mesh[i+2];
+    const vx=mesh[k]-mesh[i],vy=mesh[k+1]-mesh[i+1],vz=mesh[k+2]-mesh[i+2];
+    // Two-sided Moller-Trumbore intersection with the eye-to-face segment.
+    const px=dy*vz-dz*vy,py=dz*vx-dx*vz,pz=dx*vy-dy*vx;
+    const det=ux*px+uy*py+uz*pz;
+    if(Math.abs(det)<1e-11)continue;
+    const sx=x-mesh[i],sy=y-mesh[i+1],sz=z-mesh[i+2];
+    const u=(sx*px+sy*py+sz*pz)/det;
+    if(u<0||u>1)continue;
+    const qx=sy*uz-sz*uy,qy=sz*ux-sx*uz,qz=sx*uy-sy*ux;
+    const v=(dx*qx+dy*qy+dz*qz)/det;
+    if(v<0||u+v>1)continue;
+    const hit=(vx*qx+vy*qy+vz*qz)/det;
+    if(hit>near&&hit<1)return true;
+   }
+  }
+  return false
+ }
+ return blocked(pieces,pieceBatches)||blocked(landscape,batches)
+}
 function samplePlayers(time){
  if(!cam.roam){
+  if(playerMesh)window.TidePlayerTags?.clear();
   playerMesh=bodyMesh=null;
   return
  }
@@ -941,6 +985,7 @@ function rebuildScene(board){
   if(lightIndex<actorStart){cameraData.set([v.x,.1,v.y,s.level],lightIndex);lightIndex+=4}
  }
  born=0;pieces=new Float32Array(verts);verts=[];
+ pieceBatches=boundsFor(pieces);
  animatedUntil=animate&&!robberDrag?now+.67:0;
  // Road decks, curbs and posts are part of the walkable causeway.
  propHeights=new Float32Array(atlasSize*atlasSize).fill(sea);
@@ -1410,7 +1455,10 @@ function nextFrame(stamp){
  frameRequest=0;
  if(!state||document.hidden||!landscape||calm.matches)return;
  const rolling=rollMesh||TideDice.active?.();
- const rate=rolling?(pipeline?60:30):stamp<animatedUntil*1000?60:pipeline?(cam.roam?60:30):10;
+ // Canvas keeps the world at 10 Hz, but can composite a walking peer
+ // over that cached depth layer at 30 Hz without rerasterizing the island.
+ const movingPeer=!pipeline&&cam.roam&&window.TidePlayerTags?.moving;
+ const rate=rolling?(pipeline?60:30):stamp<animatedUntil*1000?60:pipeline?(cam.roam?60:30):movingPeer?30:10;
  // Keep fractional frame time on high-refresh displays. At 144 Hz a
  // fixed three-tick wait would deliver 48 FPS and spuriously lower detail.
  const interval=1000/rate;

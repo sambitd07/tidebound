@@ -1,0 +1,11 @@
+/* Separate from the strategy overlay, which is hidden while exploring. */
+#board .tide-name-tag{
+ position:absolute;inset:0 auto auto 0;z-index:3;
+ display:block;width:max-content;white-space:pre;pointer-events:none;user-select:none;
+ padding:3px 6px;color:#fff;background:rgba(12,13,16,.64);border-radius:0;
+ font:700 14px/18px Consolas,'Courier New',monospace;
+ text-shadow:2px 2px #151416;
+}
+#board .tide-name-tag[hidden],#game:not(.roaming) .tide-name-tag{display:none}
+#board .tide-name-pixels{font-size:0;line-height:0}
+#board .tide-name-pixels canvas{display:block;width:auto;height:auto;image-rendering:pixelated}

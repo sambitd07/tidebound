@@ -1,4 +1,4 @@
-﻿// Real presence clients on one deterministic clock. The transport runs the
+// Real presence clients on one deterministic clock. The transport runs the
 // worker's pose validator and models its latest-batch storage and cooldown.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -47,7 +47,7 @@ function simulation(){
    const {room,frames,leave}=request, key=room+'/'+id;
    if(leave)rows.delete(key);
    else if(frames.length){
-    if(now-rows.get(key)?.seq<250)return Promise.resolve(response({peers:[],skipped:true}));
+    if(now-rows.get(key)?.seq<140)return Promise.resolve(response({peers:[],skipped:true}));
     rows.set(key,{room,id,frames,seq:now});
    }
    const peers=Array.from(rows.values()).filter(row=>row.room===room&&row.id!==id&&now-row.seq<5000)
@@ -89,11 +89,11 @@ async function exchange(){
   await advance(16);
  }
  const batches=a.calls().filter(c=>c.request.frames.length);
- assert(batches.length>=4&&batches.length<=9,'bounded request rate');
- assert(batches.some(c=>c.request.frames.length>=6),'multiple samples per post');
- for(let i=1;i<batches.length;i++)assert(batches[i].now-batches[i-1].now>=250);
+ assert(batches.length>=10&&batches.length<=14,'bounded request rate');
+ assert(batches.some(c=>c.request.frames.length>=5),'multiple samples per post');
+ for(let i=1;i<batches.length;i++)assert(batches[i].now-batches[i-1].now>=140);
  const sample=b.peers()[0];
- assert(sample.x>.35&&sample.x<1.2&&sample.gait===1,'playback follows movement with bounded lag');
+ assert(sample.x>.82&&sample.x<1.2&&sample.gait===1,'playback follows movement with bounded lag');
  await advance(6100);
  assert.equal(b.peers()[0].x,1.2,'heartbeat keeps idle explorer visible');
  assert(a.calls().some(c=>!c.request.frames.length),'idle read without write');
@@ -112,7 +112,7 @@ async function interpolation(){
  const {advance,client,now}=simulation(),a=client('a');
  const key=(x,t,angle)=>({x,y:.1+x*.1,z:1,t,heading:angle,stridePhase:angle,pitch:0,
   grounded:x===0,gait:x,sprint:x,slide:x,jumpHeight:.1*x,moveForward:x,moveRight:0});
- const walk={id:'b',age:0,seq:10000,frames:[key(0,0,6.2),key(1,400,.08)]};
+ const walk={id:'b',age:0,seq:10000,frames:[key(0,0,6.2),key(1,190,.08)]};
  const invalid=['me','not-in-room'].map(id=>({...walk,id}));
  a.override=async()=>response({peers:[{...walk,age:now()-walk.seq},...invalid]});
  a.reduced=true;
@@ -121,7 +121,7 @@ async function interpolation(){
  assert.equal(a.peers().length,1);
  assert(a.draws>0);
  const points=[];
- for(let i=0;i<21;i++){await advance(20);points.push(a.peers()[0])}
+ for(let i=0;i<21;i++){await advance(12);points.push(a.peers()[0])}
  const mid=points.find(p=>p.x>.35&&p.x<.65);
  assert(mid,'interpolation between samples');
  assert(Math.abs(Math.sin(mid.heading))<.05&&Math.abs(Math.sin(mid.stridePhase))<.05,'short arc across 2π');
@@ -131,7 +131,7 @@ async function interpolation(){
  await advance(900);
  assert.equal(a.peers()[0].x,1,'duplicate sequence cannot rewind playback');
  assert.equal(a.peers()[0].grounded,false);
- await advance(3800);
+ await advance(4000);
  assert.deepEqual(a.peers(),[],'stale duplicate cannot refresh the lease');
  a.exit();
 }
@@ -180,7 +180,7 @@ async function offlineExpiry(){
 }
 async function briefMovement(){
  const {advance,client}=simulation(),a=client('a');
- a.enter();
+ a.enter();client("b").enter(1);
  await advance(1200);
  a.cam.roam.base[0]=.12;
  await advance(125);
@@ -201,7 +201,46 @@ async function retry(){
  assert(a.calls()[2].request.frames.length,'retry pose skipped by rate limit');
  a.exit();
 }
+async function fastPath(){
+ const {advance,client,now}=simulation(),a=client('a'),b=client('b');
+ let hooks,live=false;
+ a.window.TideRealtime={create(opts){
+  hooks=opts;
+  return {update(){},send(){},drain:()=>[],connected:()=>live,close(){}};
+ }};
+ a.enter();b.enter(1);await advance(1200);
+ const baseline=a.calls().length;
+ live=true;
+ const start=now();
+ let previous=1, peak=0;
+ for(let i=0;i<200;i++){
+  const x=1+i*.01;
+  // Inject variable delay and isolated losses without losing the sender clock.
+  if(i%21!==9)hooks.onPose('b',{...b.cam.roam,x,y:.1,z:1,t:start+i*33,gait:1});
+  await advance(i%2?44:22);
+  const point=a.peers()[0];
+  assert(point&&point.x>=previous-.003,'smoothly bridge missing samples');
+  peak=Math.max(peak,point.x-previous);
+  previous=point.x;
+ }
+ assert(peak<.035&&previous>2.92,'bounded speed and playback delay');
+ assert.equal(a.calls().length,baseline,'no movement polling with a full peer mesh');
+ live=false;
+ hooks.onClose('b');
+ await advance(240);
+ assert(a.calls().length>baseline,'fall back immediately after loss');
+ await advance(12000);
+ const steady=a.calls().length;
+ await advance(5000);
+ assert(a.calls().length-steady<=17,'bound sustained relay requests');
+ a.exit();b.exit();
+ const solo=client('solo');
+ solo.state.players=[{id:'me'}];
+ solo.enter();await advance(6000);
+ assert.equal(solo.calls().length,0,'no discovery traffic in a solo room');
+ solo.exit();
+}
 (async()=>{
- await exchange();await interpolation();await lifecycle();await offlineExpiry();await briefMovement();await retry();
+ await fastPath();await exchange();await interpolation();await lifecycle();await offlineExpiry();await briefMovement();await retry();
  console.log('Passed live movement batching, interpolation, idle heartbeat, exit, expiry, abort and retry.');
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -1,0 +1,90 @@
+﻿// Run with node tests/realtime.cjs. Two isolated clients exchange their
+// actual binary payloads through a simulated unordered RTC data channel.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {webcrypto:crypto}=require('node:crypto');
+const src=fs.readFileSync(__dirname+'/../src/tide-realtime.js','utf8');
+let now=0, pcs=[],received=[],closed=[];
+class Channel{
+ constructor(label,opts){this.label=label;Object.assign(this,opts);this.readyState='connecting';this.bufferedAmount=0;this.sent=[]}
+ send(data){this.sent.push(data.slice(0));this.other.onmessage({data:data.slice(0)})}
+ close(){if(this.readyState==='closed')return;this.readyState='closed';this.onclose?.()}
+}
+class Peer{
+ constructor(opts){pcs.push(this);assert.match(opts.iceServers[0].urls,/stun:stun.cloudflare/);this.iceGatheringState='gathering';this.signalingState='stable'}
+ createDataChannel(...args){return this.ch=new Channel(...args)}
+ async createOffer(){return {type:'offer',sdp:'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'}}
+ async createAnswer(){return {...await this.createOffer(),type:'answer'}}
+ async setLocalDescription(d){this.localDescription=d;this.signalingState=d.type==='offer'?'have-local-offer':'stable'}
+ async setRemoteDescription(d){this.remoteDescription=d;this.signalingState=d.type==='offer'?'have-remote-offer':'stable'}
+ finish(){this.iceGatheringState='complete';this.localDescription.sdp+='a=candidate:1\r\n';this.onicecandidate?.({candidate:null})}
+ close(){this.closed=true;this.connectionState='closed';this.onconnectionstatechange?.()}
+}
+function create(n,PeerType=Peer){
+ let window={crypto,RTCPeerConnection:PeerType},state={code:'ROOM',players:[{id:n?'a':'me'},{id:n?'me':'b'}]};
+ new Function('window','state','performance',src)(window,state,{now:()=>now});
+ const result=window.TideRealtime.create({room:'ROOM',self:n,onPose:(id,pose)=>received.push({id,pose}),onClose:id=>closed.push(id)});
+ result.state=state;
+ return result
+}
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+(async()=>{
+ const none=create(0,null);none.update(['b'],[]);assert.deepEqual(none.drain(),[]);none.close();
+ // Each client knows its own seat as 'me' and the other by public ID.
+ const a=create(0),b=create(1);
+ a.update(['me','unknown','b'],[]);b.update(['a'],[]);
+ await flush();
+ assert.equal(pcs.length,1);assert.deepEqual(a.drain(),[]);
+ // No partial offer before gathering completes. A signal can be repeated
+ // across many presence polls, but must not create redundant connections.
+ const offerer=pcs[0];offerer.finish();await flush();
+ const [offer]=a.drain();assert.equal(offer.to,'b');assert(offer.sdp.includes('candidate'));assert.equal(offer.type,'offer');
+ const msg={...offer,from:'a'};
+ b.update(['a'],[{...msg,from:'spoof'},{...msg,sdp:'m=audio 9 RTP/AVP 0'},msg,msg]);await flush();
+ assert.equal(pcs.length,2);
+ const answerer=pcs[1];answerer.finish();await flush();
+ const [answer]=b.drain();assert.equal(answer.to,'a');assert.equal(answer.key,offer.key);assert.equal(answer.type,'answer');
+ a.update(['b'],[{...answer,from:'b',key:crypto.randomUUID()}]);assert(!offerer.remoteDescription);
+ a.update(['b'],[{...answer,from:'b'}]);await flush();assert.equal(offerer.remoteDescription.type,'answer');
+ const ach=offerer.ch,bch=new Channel(ach.label);
+ assert.equal(ach.ordered,false);assert.equal(ach.maxRetransmits,0);
+ ach.other=bch;bch.other=ach;answerer.ondatachannel({channel:bch});
+ ach.readyState=bch.readyState='open';ach.onopen();bch.onopen();
+ // One idle heartbeat per ~400ms and an immediate change on stop.
+ const f={grounded:true,x:1.44,y:0.1,z:2.135,heading:3.14,pitch:0,gait:1,sprint:0,slide:0,jumpHeight:0,stridePhase:0,moveForward:1,moveRight:0,t:now};
+ a.send(f);assert.equal(received.length,1);assert.equal(received[0].id,'a');assert.equal(received[0].pose.x,1.44);
+ assert(b.connected('a'));assert(!a.connected('b'));
+ for(let i=0;i<120;i++){now+=33;a.send({...f,t:now})}
+ assert.equal(received.length,10);
+ now+=33;a.send({...f,gait:0,moveForward:0,t:now});assert.equal(received.length,11);
+ now+=33;a.send({...f,x:NaN,t:now});a.send({...f,x:13,t:now});assert.equal(received.length,11);
+ // Malformed, stale or oversized payloads cannot update the pose or
+ // advance the receiver's sequence, even with a high packet number.
+ const old=ach.sent[0],bad=old.slice(0);
+ const view=new DataView(bad);view.setUint32(4,10000);view.setFloat64(8,now);view.setInt16(16,32000);
+ for(const data of [old,ach.sent.at(-1),new Uint8Array(80).buffer,bad,'{}'])bch.onmessage({data});
+ assert.equal(received.length,11);
+ for(let i=0;i<60;i++){now+=33;a.send({...f,x:i*.01,t:now})}
+ assert.equal(received.length,71);
+ // Verify backpressure, roster checks and both connection directions.
+ ach.bufferedAmount=99999;
+ now+=33;a.send({...f,t:now});
+ assert.equal(received.length,71);
+ ach.bufferedAmount=0;
+ b.state.players.pop();
+ now+=33;a.send({...f,t:now});
+ assert.equal(received.length,71);
+ b.state.players.push({id:'me'});
+ b.send({...f,t:now});
+ assert(a.connected('b'));
+ assert.equal(received.at(-1).id,'b');
+ now+=1700;assert(!b.connected('a'));b.update(['a'],[msg]);assert.deepEqual(closed,['a']);assert.equal(pcs.length,2);
+ now+=33;a.send({...f,t:now});assert(b.connected('a'));
+ b.update([],[]);assert(!b.connected('a'));assert.equal(closed.length,2);assert(answerer.closed);
+ ach.close();a.update(['b'],[]);assert.equal(pcs.length,2);
+ now+=2000;a.update(['b'],[]);await flush();assert.equal(pcs.length,3);
+ a.close();b.close();pcs[2].finish();await flush();assert.deepEqual(a.drain(),[]);
+ assert(pcs.every(p=>p.closed));
+ assert.deepEqual(closed,['a','a','b']);
+ console.log('Verified WebRTC signaling, late ICE, UUID matching, replay/spoof checks, 30 Hz motion, 400ms heartbeat, stale recovery, retries, close and unsupported browsers.');
+})().catch(e=>{console.error(e);process.exitCode=1});

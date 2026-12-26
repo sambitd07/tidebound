@@ -338,7 +338,18 @@ const poseLimits={
 function validatePresence(a){
  requireGame(Array.isArray(a.frames)&&a.frames.length<=10,'Invalid pose batch');
  requireGame(a.leave===undefined||a.leave===true&&a.frames.length===0,'Invalid leave');
- requireGame(Object.keys(a).every(k=>['type','room','frames','leave'].includes(k)),'Unexpected presence field');
+ requireGame(Object.keys(a).every(k=>['type','room','frames','leave','signals'].includes(k)),'Unexpected presence field');
+ if(a.signals!==undefined){
+  requireGame(Array.isArray(a.signals)&&a.signals.length<=3&&(!a.leave||!a.signals.length),'Invalid signal batch');
+  const recipients=new Set();
+  for(const signal of a.signals){
+   requireGame(signal&&Object.keys(signal).length===4&&typeof signal.to==='string'&&!recipients.has(signal.to),'Invalid signal target');
+   requireGame(signal.type==='offer'||signal.type==='answer','Invalid signal type');
+   requireGame(typeof signal.key==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(signal.key),'Invalid signal key');
+   requireGame(typeof signal.sdp==='string'&&signal.sdp.trim()&&enc.encode(signal.sdp).length<=24576,'Invalid signal description');
+   recipients.add(signal.to);
+  }
+ }
  let last=-1;
  for(const frame of a.frames){
   requireGame(frame&&typeof frame.grounded==='boolean'&&Object.keys(frame).length===14,'Invalid pose');
@@ -351,12 +362,70 @@ function validatePresence(a){
  }
 }
 
+// Non-trickle offers and answers stay outside the game record. A mailbox
+// holds only the latest message in each direction for a pair of explorers.
+async function explorerExchange(db,a,id,others,now){
+ if(!others.length)return {peers:[]};
+ const exchange=async()=>{
+  if(a.leave){
+   await db.prepare('DELETE FROM tidebound_signals WHERE code=? AND (sender=? OR recipient=?)')
+    .bind(a.room,id,id).run();
+  }
+  let published=false;
+  for(const {to,type,sdp,key} of a.signals||[]){
+   // Check both live memberships in the write itself. Overlapping requests
+   // cannot bypass the per-pair cooldown, or refresh an identical offer.
+   const result=await db.prepare(
+    'INSERT INTO tidebound_signals(code,sender,recipient,sent,message) SELECT ?,?,?,?,? '+
+    "WHERE 2=(SELECT count(*) FROM tidebound_presence WHERE code=? AND participant IN (?,?) AND seq>? AND frames!='[]') "+
+    'ON CONFLICT(code,recipient,sender) DO UPDATE SET sent=excluded.sent,message=excluded.message '+
+    'WHERE sent<=? AND (message!=excluded.message OR sent<=?)'
+   ).bind(a.room,id,to,now,JSON.stringify({type,sdp,key}),a.room,id,to,now-5000,now-500,now-15000).run();
+   if(result.meta.changes)published=true;
+  }
+  const slots=others.map(()=>'?').join(',');
+  const row=await db.prepare(
+   "SELECT json_group_array(json_object('id',p.participant,'frames',json(p.frames),'seq',p.seq,"+
+   "'sent',s.sent,'message',s.message)) AS peers FROM tidebound_presence p "+
+   'LEFT JOIN tidebound_signals s ON s.code=p.code AND s.sender=p.participant AND s.recipient=? '+
+   "AND EXISTS (SELECT 1 FROM tidebound_presence me WHERE me.code=p.code AND me.participant=? AND me.seq>? AND me.frames!='[]') "+
+   "WHERE p.code=? AND p.seq>? AND p.frames!='[]' AND p.participant IN ("+slots+')'
+  ).bind(id,id,now-5000,a.room,now-5000,...others).first();
+  const received=Date.now(), peers=[], signals=[];
+  let expired=false;
+  for(const {id:from,frames,seq,sent,message} of JSON.parse(row.peers)){
+   const age=Math.max(0,received-seq);
+   if(age>=5000)continue;
+   peers.push({id:from,frames,seq,age});
+   if(!message)continue;
+   if(received-sent>=15000)expired=true;
+   else signals.push({from,...JSON.parse(message)});
+  }
+  // Never deliver expired data. Also reap dormant rooms on the next exchange,
+  // using the timestamp index instead of scanning every room on every poll.
+  if(expired||published){
+   await db.prepare('DELETE FROM tidebound_signals WHERE sent<=?').bind(received-15000).run();
+  }
+  return signals.length?{peers,signals}:{peers};
+ };
+ try{return await exchange()}catch(error){
+  if(!/no such table: (?:main\.)?tidebound_signals\b/i.test(error.message))throw error;
+  await db.prepare('CREATE TABLE IF NOT EXISTS tidebound_signals ('+
+   'code TEXT NOT NULL,sender TEXT NOT NULL,recipient TEXT NOT NULL,sent INTEGER NOT NULL,'+
+   'message TEXT NOT NULL,PRIMARY KEY(code,recipient,sender)) WITHOUT ROWID').run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS tidebound_signal_expiry ON tidebound_signals(sent)').run();
+  return exchange();
+ }
+}
+
 async function presence(db,a,id,read){
  validatePresence(a);
  const room=await read(a.room);
  const members=room?JSON.parse(room.data).players.map(p=>p.id):[];
  if(!members.includes(id))return jsonResponse({error:'Join this room first'},403);
- const now=Date.now(), cutoff=now-5000;
+ const others=members.filter(p=>p!==id);
+ for(const signal of a.signals||[])requireGame(others.includes(signal.to),'Invalid signal target');
+ const now=Date.now();
  const exchange=async()=>{
   let skipped=false;
   if(a.leave){
@@ -369,21 +438,12 @@ async function presence(db,a,id,read){
     'INSERT INTO tidebound_presence(participant,code,seq,frames) SELECT ?,?,?,? '+
     'WHERE NOT EXISTS (SELECT 1 FROM tidebound_presence WHERE participant=? AND seq>?) '+
     'ON CONFLICT(participant,code) DO UPDATE SET seq=excluded.seq,frames=excluded.frames'
-   ).bind(id,a.room,now,JSON.stringify(a.frames),id,now-250).run();
+   ).bind(id,a.room,now,JSON.stringify(a.frames),id,now-140).run();
    skipped=result.meta.changes===0;
   }
-  const others=members.filter(p=>p!==id);
-  let peers=[];
-  if(others.length){
-   const slots=others.map(()=>'?').join(',');
-   const row=await db.prepare(
-    "SELECT json_group_array(json_object('id',participant,'frames',json(frames),'seq',seq)) AS peers "+
-    "FROM tidebound_presence WHERE code=? AND seq>? AND frames!='[]' AND participant IN ("+slots+')'
-   ).bind(a.room,cutoff,...others).first();
-   const received=Date.now();
-   peers=JSON.parse(row.peers).map(p=>({...p,age:Math.max(0,received-p.seq)})).filter(p=>p.age<5000);
-  }
-  return jsonResponse(skipped?{peers,skipped:true}:{peers});
+  const response=await explorerExchange(db,a,id,others,now);
+  if(skipped)response.skipped=true;
+  return jsonResponse(response);
  };
  try{return await exchange()}catch(error){
   if(!/no such table: (?:main\.)?tidebound_presence\b/i.test(error.message))throw error;
@@ -445,7 +505,11 @@ async function gameRoute(req,env,url,path){
    return new Response(JSON.stringify(view(s,id)),{headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
   }
   if(req.method!=='POST'||!req.headers.get('Content-Type')?.startsWith('application/json'))return jsonResponse({error:'Method not allowed'},405);
-  const raw=await req.text();if(raw.length>8000)return jsonResponse({error:'Too large'},413);let a;try{a=JSON.parse(raw)}catch{return jsonResponse({error:'Invalid JSON'},400)}
+  if(Number(req.headers.get('Content-Length'))>98304)return jsonResponse({error:'Too large'},413);
+  const raw=await req.text();
+  if(raw.length>98304||enc.encode(raw).length>98304)return jsonResponse({error:'Too large'},413);
+  let a;try{a=JSON.parse(raw)}catch{return jsonResponse({error:'Invalid JSON'},400)}
+  if(raw.length>8000&&!(a?.type==='presence'&&Array.isArray(a.signals)&&a.signals.length))return jsonResponse({error:'Too large'},413);
   requireGame(a&&typeof a.type==='string','Invalid action');
   const name=typeof a.name==='string'?a.name.trim():'';
   if(a.type==='create'){requireGame(name.length>0&&name.length<=24,'Enter a nickname (1–24 characters)');

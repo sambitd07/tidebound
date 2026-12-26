@@ -84,3 +84,74 @@ calm.matches=true;
 assert.deepEqual(sample({},1).data,sample({},9).data);
 assert.notDeepEqual(sample({x:.51},1).data,sample({},1).data,'reduced motion still tracks peer positions');
 console.log('Live explorer roster, disconnect, scale, orientation, walk, run, jump and slide passed.');
+
+// Tags are attached to the board, independent of the graphics backend.
+{
+  const game=new EventTarget(),host=new EventTarget(),children=new Set();
+  const board={clientWidth:960,clientHeight:540,append(el){children.add(el)}};
+  const visible=()=>Array.from(children).filter(el=>!el.hidden);
+  let blocked=false,lastHead=null;
+  const occluded=(eye,head)=>{lastHead=head;return blocked};
+  const textInk=[];
+  host.document={
+    getElementById:id=>id==='game'?game:board,
+    createElement(tag){
+      assert.ok(tag==='span'||tag==='canvas');
+      return {style:{},classList:{add(){}},offsetWidth:70,offsetHeight:24,
+        remove(){children.delete(this)},setAttribute(){},append(child){this.bitmap=child},
+        set innerHTML(v){throw Error('Name used as HTML')},
+        getContext:()=>({fillRect(...rect){textInk.push(rect)}})};
+    }
+  };
+  host.TidePresence={peers:()=>peers};
+  const render=new Function('window','walkSurface','rgb','calm','tideTagOccluded',
+    source+'\nreturn tidePlayerMesh')(host,floor,rgb,calm,occluded);
+  const viewer={roam:{eye:[0,.1825,0],forward:[0,0,-1],right:[1,0,0],up:[0,1,0],tanHalfFov:.72}};
+  const guest={...pose,x:0,z:-.45};
+  players[1].name='Reef 7';
+  players[2].name='Another';
+  const tags=host.TidePlayerTags;
+  const frame=(...list)=>{peers=list;render(0,state,viewer)};
+  const xy=()=>visible()[0].style.transform.match(/-?\d+/g).map(Number);
+  frame();
+  assert.equal(children.size,0);
+  frame(guest);
+  assert.equal(tags.visibleCount,1);
+  assert.equal(visible()[0].textContent,'Reef 7');
+  assert.ok(visible()[0].bitmap&&textInk.length>10);
+  assert.ok(lastHead[1]>.176&&lastHead[1]<.19,'visibility tested at head');
+  const [baseX,baseY]=xy();
+  frame(guest);
+  assert.equal(tags.moving,false);
+  frame({...guest,x:.036,y:.18,jumpHeight:.08,grounded:false});
+  assert.equal(tags.moving,true);
+  assert.ok(xy()[0]>baseX&&xy()[1]<baseY-45,'tracks motion and airborne head');
+  frame({...guest,slide:1});
+  assert.ok(xy()[1]>baseY+20,'tracks lowered head');
+  frame(guest,{...guest,id:'2',z:-.8});
+  assert.equal(visible().length,1,'nearer tag takes precedence over overlap');
+  frame(guest,{...guest,id:'2',x:.23});
+  assert.equal(visible().length,2);
+  players[1].name='<img onerror=bad> 舟';
+  frame(guest);
+  assert.equal(visible()[0].textContent,players[1].name,'Unicode and markup are literal text');
+  assert.equal(visible()[0].bitmap,undefined);
+  blocked=true;frame(guest);
+  assert.equal(visible().length,0);
+  blocked=false;
+  for(const bad of [{z:.1},{z:-4.5},{x:.56},{y:.5},{x:-.557}]){
+    frame({...guest,...bad});
+    assert.equal(visible().length,0,'hide behind, distant, offscreen and clipped tags');
+  }
+  frame(guest);
+  assert.equal(visible().length,1);
+  frame();
+  assert.equal(children.size,0,'despawn removes the label');
+  frame(guest);
+  game.dispatchEvent(new Event('roamchange'));
+  assert.equal(children.size,0,'exit removes the label immediately');
+  frame(guest);
+  host.dispatchEvent(new Event('pagehide'));
+  assert.equal(children.size,0);
+  console.log('Live name tags, safe text, head tracking, clip/occlusion and removal passed.');
+}
