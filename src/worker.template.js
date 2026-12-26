@@ -482,10 +482,30 @@ async function presence(db,a,id,read){
  }
 }
 
+// One short lease per signed-in browser session, independent of seats and
+// motion. Only the aggregate is returned to the lobby.
+async function onlinePlayers(db,id,count){
+ const now=Date.now(),cutoff=now-60000;
+ const touch=()=>db.prepare('INSERT INTO tidebound_online (participant,seen) VALUES (?,?) ON CONFLICT(participant) DO UPDATE SET seen=excluded.seen WHERE tidebound_online.seen<=?')
+   .bind(id,now,now-12000).run();
+ try{await touch()}catch(e){
+  if(!/no such table: (?:main[.])?tidebound_online/.test(e.message))throw e;
+  await db.prepare('CREATE TABLE IF NOT EXISTS tidebound_online (participant TEXT PRIMARY KEY, seen INTEGER NOT NULL)').run();
+  await touch();
+ }
+ if(!count)return;
+ await db.prepare('DELETE FROM tidebound_online WHERE seen<=?').bind(cutoff).run();
+ return (await db.prepare('SELECT COUNT(*) AS total FROM tidebound_online WHERE seen>?').bind(cutoff).first()).total;
+}
+
 async function gameRoute(req,env,url,path){
  if(!env.TIDEBOUND_PASSWORD||!env.SESSION_SIGNING_KEY||!env.GAME_DB)return gamePage('<h1>Game setup pending</h1><p>The host needs to configure access.</p>',503);
  if(req.method==='POST'&&req.headers.get('Origin')!==url.origin)return jsonResponse({error:'Forbidden'},403);
- if(path==='/catan/logout'&&req.method==='POST')return redirect(GAME_COOKIE+'=; Path=/catan; Max-Age=0; Secure; HttpOnly; SameSite=Strict','/catan');
+ if(path==='/catan/logout'&&req.method==='POST'){
+  const token=await gameToken(req,env);
+  if(token)try{await env.GAME_DB.prepare('DELETE FROM tidebound_online WHERE participant=?').bind(await publicId(token)).run()}catch{}
+  return redirect(GAME_COOKIE+'=; Path=/catan; Max-Age=0; Secure; HttpOnly; SameSite=Strict','/catan');
+ }
  if(path==='/catan'||path==='/catan/'){
   if(req.method==='POST'){
    let pw;try{pw=(await req.formData()).get('password')}catch{}
@@ -535,6 +555,14 @@ async function gameRoute(req,env,url,path){
    const poses=withPeers?'-p'+peers.map(p=>s.players.findIndex(q=>q.id===p.id)+'.'+p.seq).sort().join('_'):'';
    const tag='"v7-'+code+'-'+row.revision+'-'+id+poses+'"';
    const headers={...baseHeaders,'Cache-Control':'private, no-cache',Vary:'Cookie',ETag:tag};
+   // Refresh the lease on the existing authenticated poll, including 304s.
+   const pulse=req.headers.get('X-Tide-Online');
+   if(pulse==='touch'||pulse==='count'){
+    try{
+     const total=await onlinePlayers(db,id,pulse==='count');
+     if(total!==undefined)headers['X-Tide-Online']=String(total);
+    }catch{} // A missing count must never interrupt a turn.
+   }
    const matches=(req.headers.get('If-None-Match')||'').split(',').map(x=>x.trim());
    if(matches.some(x=>x===tag||x==='W/'+tag||x==='*'))return new Response(null,{status:304,headers});
    const state=view(s,id);
@@ -548,6 +576,7 @@ async function gameRoute(req,env,url,path){
   let a;try{a=JSON.parse(raw)}catch{return jsonResponse({error:'Invalid JSON'},400)}
   if(raw.length>8000&&!(a?.type==='presence'&&Array.isArray(a.signals)&&a.signals.length))return jsonResponse({error:'Too large'},413);
   requireGame(a&&typeof a.type==='string','Invalid action');
+  if(a.type==='online')return jsonResponse({online:await onlinePlayers(db,id,true)});
   const name=typeof a.name==='string'?a.name.trim():'';
   if(a.type==='create'){requireGame(name.length>0&&name.length<=24,'Enter a nickname (1–24 characters)');
   await ensureRooms();

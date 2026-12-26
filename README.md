@@ -4,6 +4,14 @@ A browser-based multiplayer game with two update rates. A Cloudflare Worker vali
 
 [Run locally](#run-locally) · [Trace a turn](#trace-a-turn) · [Rendering](#rendering-one-island-twice) · [Motion protocol](docs/motion.md) · [Tests](#verification) · [Controls and hosting](docs/operations.md)
 
+## Mechanics at a glance
+
+| Board game | First-person exploration |
+| --- | --- |
+| [![Dice fall onto the island and production updates the hand](docs/media/turn.webp)](docs/media/turn.mp4) | [![An explorer takes a punch, tumbles and gets back up](docs/media/motion.webp)](docs/media/motion.mp4) |
+| Roll for resources from adjacent tiles. Trade with players or ports, connect settlements by road and upgrade them to cities. A seven brings the robber into play. Reach **10 points on your turn** to win. | Walk the same island with **WASD**. Sprint with **Shift**, crouch or slide with **C**, and jump with **Space**. Click or press **F** to punch. Steer a tumble with WASD while the match continues. |
+| [Trace the turn](#trace-a-turn) | [Follow a pose across the network](#real-time-motion) |
+
 ## Architecture
 
 ```mermaid
@@ -58,8 +66,6 @@ The [island generator](src/worker.template.js) deduplicates shared hex corners a
 - **Collision.** A 512 × 512 height grid and separate overhead clearances support walking, stepping and sliding. The [pier mesh](src/tide-scenery.js) and [walking surface](src/tide-renderer.js) use the same ramp profile to bridge tiny gaps between planks.
 
 ## Real-time motion
-
-[![Two local Chrome sessions exchanging movement. A remote explorer takes a hit, tumbles and stands back up.](docs/media/motion.webp)](docs/media/motion.mp4)
 
 **[Download the full-resolution clip · MP4, 5 s](https://raw.githubusercontent.com/sambitd07/tidebound/main/docs/media/motion.mp4)** · Two independent local sessions connected over a WebRTC data channel.
 

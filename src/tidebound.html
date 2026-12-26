@@ -17,6 +17,11 @@ header{padding:8px clamp(12px,2vw,32px);min-height:56px;background:linear-gradie
 .room button[aria-pressed=false]{color:var(--muted);background:transparent}.room form{margin:0}#roomLabel{font-variant-numeric:tabular-nums;color:var(--accent);letter-spacing:.12em;font-weight:600}
 .panel,dialog{background:linear-gradient(145deg,#304434,#25372b 90%);border:1px solid var(--line);border-radius:20px;box-shadow:inset 0 1px #e8dcc70a,0 8px 22px #12221955;padding:14px;min-width:0}
 .lobby{max-width:970px;margin:0 auto;padding:clamp(40px,10vh,120px) 24px;display:grid;grid-template-columns:1.16fr 1fr;align-items:center;gap:clamp(20px,5vw,76px)}
+.onlineCount{display:flex;align-items:center;gap:8px;font:600 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;color:var(--ink)}
+.onlineCount::before{content:'';width:7px;height:7px;border-radius:50%;background:#9bdcb3;box-shadow:0 0 0 4px #9bdcb318}
+.onlineCount[hidden]{display:none}
+#entryOnline{margin:20px 0 0 4px}
+#roomOnline{margin:7px 0 9px 4px;font-size:12px;color:var(--muted)}
 .lobby h2{font-size:clamp(38px,5vw,66px);margin:12px 0 18px;line-height:1.02}.lobby p{max-width:40ch;font-size:16px;line-height:1.6}
 .lobby .panel{padding:clamp(20px,3vw,38px);border-color:#856f4d}.lobby input{display:block;width:100%;margin:7px 0 14px;padding:12px}
 .lobby button{width:100%;padding:13px}.lobby label{font-weight:600}.divide{margin:20px 0;display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}.divide:before,.divide:after{content:'';height:1px;background:var(--line);flex:1}
@@ -347,7 +352,7 @@ body.playing #roomLabel{margin-right:6px}
 <g class="sail"><path d="M111 96H213L198 110H130Z" fill="#606c38"/><path d="M163 18V96M167 22 203 86H167ZM157 34 119 86H157ZM162 17 187 21 162 26Z" fill="currentColor" fill-opacity=".21" stroke-width="1.5"/></g>
 <path d="M6 98 42 76 61 89 87 60 111 85M50 98 87 60 99 79M226 98 252 78 268 90 307 51 355 98M282 76 307 51 329 85M247 32q7-7 14 0 6-8 13-4M71 42q7-7 14 0 6-8 13-4" stroke-opacity=".72"/>
 </svg>
-<div class="kicker">Private island game · 2–4 players</div><h2>Play Tidebound</h2><p class="muted">Settle the coast, connect your towns and trade across the island. The first player to reach ten points on their turn wins.</p>
+<div class="kicker">Private island game · 2–4 players</div><h2>Play Tidebound</h2><p class="muted">Settle the coast, connect your towns and trade across the island. The first player to reach ten points on their turn wins.</p><div class="onlineCount" id="entryOnline" role="status" title="Signed-in sessions active across Tidebound in the last minute, including you" hidden></div>
 </section>
 <section class="panel"><label for="name">Your nickname</label><input id="name" maxlength="24" placeholder="Nickname" autocomplete="nickname"><button id="create" class="primary">Create a room</button><div class="divide">or join a friend</div><label for="room">Room code</label><input id="room" maxlength="6" placeholder="Six characters" autocapitalize="characters" spellcheck="false"><button id="join">Join room</button><div class="err" id="entryError" role="alert"></div></section>
 </main>
@@ -392,7 +397,7 @@ body.playing #roomLabel{margin-right:6px}
 <div class="turnButtons"><button id="roll" class="primary" data-tip="Roll two dice to produce goods on matching tiles.">Roll dice</button><button id="end" data-tip="Pass play to the next player. Open trade offers will close.">End turn</button><button id="tradeBtn" data-tip="Trade directly with a player or exchange goods at your best port rate.">Trade</button></div>
 </section>
 <div id="railBody" role="region" tabindex="0" aria-label="Game details and actions">
-<section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
+<section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div class="onlineCount" id="roomOnline" role="status" title="Across all rooms and the start menu in the last minute, including you" hidden></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
 <section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><div id="scores"></div></section>
 <section class="panel ledger"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><h2 id="turnLabel">This turn</h2><span class="kicker" id="turnPhase"></span></div><div id="transcript" class="feed" role="log" aria-live="polite"></div><div id="offers"></div><details id="lastTurn"><summary>Previous turn</summary><div class="feed" id="previousTurn"></div></details></section>
 <section class="panel hold"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10M14 8v6m-3-3h6"/></svg><h2>Cards &amp; bank</h2><div id="handCount" class="muted"></div></div><div id="cards"></div><div id="bank" class="muted"></div></section>
@@ -682,6 +687,38 @@ document.addEventListener('visibilitychange',()=>{
   if(busy)immediate=true;else refresh();
  }
 });
+let nextPulse=0,onlineTimer,onlineRequest,onlineTotal;
+function displayOnline(total){
+ onlineTotal=total;
+ const valid=Number.isSafeInteger(total)&&total>0;
+ for(const id of ['entryOnline','roomOnline']){
+  const el=$(id);
+  el.hidden=!valid||(id==='roomOnline'&&state?.phase!=='lobby');
+  const text=valid?total+(total===1?' player':' players')+' online'+(id==='roomOnline'?' across Tidebound':''):'';
+  if(el.textContent!==text)el.textContent=text;
+ }
+}
+async function pollEntry(){
+ clearTimeout(onlineTimer);
+ if(state||document.hidden||onlineRequest)return;
+ const request=onlineRequest=new AbortController();
+ const timeout=setTimeout(()=>request.abort(),8000);
+ try{
+  const r=await fetch('/catan/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'online'}),signal:request.signal});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  if(!state&&!document.hidden)displayOnline(data.online);
+ }catch{if(!state)displayOnline(null)}
+ finally{
+  clearTimeout(timeout);onlineRequest=null;
+  if(!state&&!document.hidden)onlineTimer=setTimeout(pollEntry,15000);
+ }
+}
+document.addEventListener('visibilitychange',()=>{
+ nextPulse=0;
+ if(document.hidden){clearTimeout(onlineTimer);onlineRequest?.abort();displayOnline(null)}
+ else if(!state)pollEntry();
+});
 async function refresh(){
  if(!code||busy||document.hidden||pendingPoll)return;
  clearTimeout(timer);
@@ -691,10 +728,17 @@ async function refresh(){
  const tag=state?.code===room?roomTags.get(room):null;
  const backoff=()=>{delay=Math.min(state?.phase==='lobby'?10000:5000,delay*1.5)};
  try{
+  const pulse=Date.now()>=nextPulse?(state?.phase==='lobby'||!state?'count':'touch'):null;
+  const headers=tag?{'If-None-Match':tag}:{};
+  if(pulse)headers['X-Tide-Online']=pulse;
   const r=await fetch('/catan/api?room='+encodeURIComponent(room)+(cam.roam?'':'&presence=1'),{
-   cache:'no-store',signal:controller.signal,headers:tag?{'If-None-Match':tag}:{}
+   cache:'no-store',signal:controller.signal,headers
   });
   if(!current())return;
+  if(pulse&&(r.ok||r.status===304)){
+   if(pulse==='count')displayOnline(Number(r.headers.get('X-Tide-Online')));
+   nextPulse=Date.now()+(pulse==='count'?15000:30000);
+  }
   if(r.status===304){$('connection').hidden=true;backoff();return}
   if(r.status===401){location.reload();return}
   if(r.status===403||r.status===404){
@@ -749,6 +793,7 @@ $('leave').onclick=()=>{
  document.body.classList.remove('playing');
  $('roomLabel').textContent='';$('copyRoom').classList.add('hidden');$('leave').classList.add('hidden');
  $('entryError').textContent=$('gameError').textContent='';$('connection').hidden=true;
+ nextPulse=0;pollEntry();
  $('room').focus();
 };
 $('rulesBtn').onclick=()=>$('guide').showModal();
@@ -832,6 +877,7 @@ document.addEventListener('keydown',e=>{
 });
 
 function showCrew(lobby){
+ clearTimeout(onlineTimer);displayOnline(onlineTotal);
  $('seats').textContent=lobby?state.players.length+' / 4':'Goal · 10 points';
  $('players').replaceChildren(...state.players.map((x,i)=>{
   const row=node('div',null,'player'),dot=node('span',null,'dot');
@@ -959,5 +1005,5 @@ drawCosts();
 const saved=localStorage.getItem('tideRoom');
 if(saved&&/^[A-F0-9]{6}$/.test(saved)){
  code=saved;$('room').value=saved;refresh();
-}
+}else pollEntry();
 </script></body></html>

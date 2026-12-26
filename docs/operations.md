@@ -21,6 +21,8 @@ The development adapter binds to loopback and passes requests to the built Worke
 
 Use separate browser profiles for different seats. Tabs in the same profile share the session cookie.
 
+The start menu and pregame room show the number of signed-in sessions active across Tidebound in the last minute, including yours. The room seat count is separate. The menu checks every 15 seconds while visible. Inside a room, the client renews its lease on an existing room refresh. Only the total is displayed.
+
 ## Interaction reference
 
 | Context | Input |
@@ -45,7 +47,7 @@ The effects slider controls movement and combat audio. Leaving Explore stops the
 
 The [media directory](media/) contains viewport-only captures and renderer comparisons from [build b0e7804](https://github.com/sambitd07/tidebound/commit/b0e780442c1b3db477b37bcdbd45883f1feda578).
 
-- [Board still](media/board.webp) and [turn recording](media/turn.mp4) use a seeded local fixture with four simulated seats. The fixture supplies a hand and controls the random draw so the roll produces a visible payout.
+- The [board still](media/board.webp), [turn recording](media/turn.mp4) and [inline preview](media/turn.webp) use a seeded local fixture with four simulated seats. The fixture supplies a hand and controls the random draw so the roll produces a visible payout.
 - [Motion recording](media/motion.mp4) uses two separate Chrome sessions on the loopback server with a connected WebRTC channel. The [inline animation](media/motion.webp) is a reduced-resolution copy. The recording demonstrates behavior on one machine and provides no wide-area latency measurement.
 - [Renderer comparison](media/renderers.webp) pairs native WebGPU and Canvas captures of the same port. It exercises two camera projections with identical geometry.
 

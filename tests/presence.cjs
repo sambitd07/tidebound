@@ -48,9 +48,27 @@ const walk=Array.from({length:10},(_,i)=>pose(i*50,i/10));
 
 async function test(){
   const [a,b,c,d]=await Promise.all(Array.from({length:4},login));
+  const online=cookie=>send(cookie,{type:'online'});
+  await send('',{type:'online'},401);
+  await send(a,{type:'online'},403,'https://another.test');
+  assert.deepEqual(await online(a),{online:1});
+  assert.deepEqual(await online(a),{online:1});
+  assert.deepEqual(await online(b),{online:2});
+  now+=45000;
+  assert.equal((await online(a)).online,2);
+  now+=15000;
+  assert.equal((await online(a)).online,1);
+  assert.equal((await online(d)).online,2);
+  await request('/logout',{method:'POST',headers:{Origin:origin,Cookie:d}});
+  assert.equal((await online(a)).online,1);
   const room=(await send(a,{type:'create',name:'A'})).code;
   const joined=await send(b,{type:'join',room,name:'B'});
   const id=joined.players[0].id;
+  const pulse=await request('/api?room='+room,{headers:{Cookie:b,'X-Tide-Online':'touch'}});
+  const cached=await request('/api?room='+room,{headers:{Cookie:a,'X-Tide-Online':'count','If-None-Match':(await request('/api?room='+room,{headers:{Cookie:a}})).headers.get('ETag')}});
+  assert.equal(pulse.status,200);
+  assert.equal(cached.status,304);
+  assert.equal(cached.headers.get('X-Tide-Online'),'2');
   await send(c,{type:'join',room,name:'C'});
   const post=(who,frames=[],extra={},status=200)=>send(who,{type:'presence',room,frames,...extra},status);
   const poll=()=>request('/api?room='+room,{headers:{Cookie:a}});

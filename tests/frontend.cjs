@@ -31,6 +31,7 @@ async function api(url, options = {}) {
     if (options.method === 'POST') {
       assert.equal(url, '/catan/api');
       const a = JSON.parse(options.body);
+      if (a.type === 'online') return Response.json({online:3});
       if (a.type === 'presence') return Response.json({peers:[]});
       calls.push(a);
       if (a.type === 'create') {
