@@ -15,6 +15,7 @@ window.TideCombat=(()=>{
   const now=performance.now();
   if(!cam.roam||document.hidden||now-knocked<1770||now-windup<540)return;
   windup=now;
+  window.TideExploreAudio?.swing();
   serial=((serial+1)>>>0)||1;
   cam.combatChanged?.();
  }
@@ -32,6 +33,7 @@ window.TideCombat=(()=>{
  }
  function observe(others){
   if(!cam.roam||!others.length)return;
+  window.TideExploreAudio?.contacts(others,cam.roam.base,performance.now()-windup);
   const now=performance.now();
   for(const a of others){
    if(!a.swing||a.punch<.29||a.punch>.84||a.fall>.1)continue;

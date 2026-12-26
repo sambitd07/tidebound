@@ -96,7 +96,74 @@ window.TidePresence = (() => {
   }
   return result;
  }
+ // Passive seats use only the latest batch attached to the existing room
+ // refresh. Keep this playback separate from the interactive combat stream:
+ // entering Explore must never rewind or forward a spectator snapshot.
+ const boardTracks=new Map();
+ function forget(id){
+  clearTimeout(boardTracks.get(id)?.timer);
+  boardTracks.delete(id);
+ }
+ function clearBoard(){
+  for(const id of boardTracks.keys())forget(id);
+ }
+ function board(snapshot){
+  if(!state||state.code!==snapshot.code||session||cam.roam||document.hidden||
+     !Array.isArray(snapshot.peers))return;
+  const now=performance.now(), seen=new Set();
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for(const {id,seq,age,frames} of snapshot.peers){
+   if(id==='me'||!state.players.some(p=>p.id===id)||!frames?.length||age>=5000)continue;
+   seen.add(id);
+   const previous=boardTracks.get(id);
+   if(previous?.room===snapshot.code&&previous.seq>=seq)continue;
+   const from=previous?.room===snapshot.code&&previous.expires>now?
+     sample(previous.queue,now,'time'):null;
+   const q=[];
+   const last=frames.at(-1);
+   const quiet={gait:0,sprint:0,moveRight:0,moveForward:0,punch:0,swing:0};
+   const point=p=>({swing:0,punch:0,fall:0,hitX:0,hitZ:0,...p,id});
+   if(reduced||age>2500){
+    q.push({...point(last),...quiet,time:now});
+   }else{
+    // Interpolate only between authenticated samples. Bridge the gap before
+    // this batch, replay its original cadence, then ease the walker to rest.
+    const first=frames[0];
+    let start=now;
+    if(from){
+     q.push({...from,time:now});
+     start+=Math.min(1350,250+680*Math.hypot(first.x-from.x,first.z-from.z));
+    }
+    for(const p of frames)q.push({...point(p),time:start+p.t-first.t});
+    q.push({...point(last),...quiet,time:q.at(-1).time+215});
+   }
+   forget(id);
+   // The next normal room refresh clears a departed player immediately.
+   // Allow one full polling/backoff cycle if that refresh stalls offline.
+   const lease=snapshot.phase==='finished'?16500:snapshot.phase==='lobby'?11000:6500;
+   const track={queue:q,room:snapshot.code,seq,expires:now+lease};
+   track.timer=setTimeout(()=>{
+    if(boardTracks.get(id)!==track)return;
+    forget(id);
+    redrawQuiet();
+   },lease);
+   boardTracks.set(id,track);
+  }
+  for(const id of boardTracks.keys())if(!seen.has(id))forget(id);
+  redrawQuiet();
+ }
+ function boardPeers(now){
+  const list=[];
+  for(const [id,t] of boardTracks){
+   if(!state||state.code!==t.room||now>=t.expires||!state.players.some(p=>p.id===id)){
+    forget(id);continue;
+   }
+   list.push(sample(t.queue,now,'time'));
+  }
+  return list;
+ }
  function peers(){
+  if(!cam.roam)return boardPeers(performance.now());
   const now=performance.now(), list=[];
   for(const [id,track] of tracks){
    if(now>=track.expires){tracks.delete(id);direct.delete(id);continue}
@@ -128,6 +195,7 @@ window.TidePresence = (() => {
    body:JSON.stringify({type:'presence',room,frames,leave:leave||undefined,signals:signals?.length?signals:undefined}),keepalive:leave,signal});
  }
  function stop(){
+  clearBoard();
   const s=session;
   if(!s)return;
   session=null;
@@ -170,16 +238,19 @@ window.TidePresence = (() => {
    return;
   }
   if(s.sleeping){s.sleeping=false;s.retry=true;s.sent=-Infinity}
-  const changed=s.samples.some(sample=>fields.some(k=>sample[k]!==s.last?.[k])||sample.grounded!==s.last?.grounded);
+  const changed=s.samples.some(sample=>fields.some(k=>sample[k]!==s.last?.[k])||sample.grounded!==s.last?.grounded||sample.swing!==s.last?.swing);
   const signals=s.rtc?.drain()||[];
   // Keep D1 out of the fast path. Briefly poll faster during negotiation,
   // then bound sustained relay traffic on networks that block WebRTC.
   if(linked||!tracks.size)s.relaySince=null;
   else s.relaySince??=now;
   const sustained=s.relaySince!=null&&now-s.relaySince>=10000;
-  const interval=linked?2600:tracks.size?(sustained?300:relayPeriod):now-s.started<3000?540:1600;
+  // A passive seat cannot discover the walker through WebRTC. Maintain a
+  // low-rate relay snapshot even if all other explorers have direct links.
+  const passive=linked||!tracks.size;
+  const interval=passive?(!linked&&now-s.started<3000?540:1600):(sustained?300:relayPeriod);
   if(!signals.length&&!s.retry&&now-s.poll<interval)return;
-  const send=(changed&&tracks.size>0)||now-s.sent>2000||signals.length>0||s.retry;
+  const send=changed||now-s.sent>2000||(passive&&interval===1600)||signals.length>0||s.retry;
   s.poll=now;
   const start=s.samples[0].t;
   const frames=send?s.samples.map(p=>({...p,t:Math.round(p.t-start)})):[];
@@ -230,5 +301,5 @@ window.TidePresence = (() => {
  document.addEventListener('visibilitychange',sync);
  window.addEventListener('pagehide',stop);
  window.addEventListener('pageshow',sync);
- return {peers,stop};
+ return {peers,stop,board};
 })();

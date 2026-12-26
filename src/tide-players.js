@@ -14,10 +14,10 @@ const tidePlayerMesh = (() => {
   // into reusable storage rather than allocating a second mesh per tick.
   const output=new Float32Array(6000*30);
   let cursor=0;
-  function vertex(a,col,k){
+  function vertex(a,col,k,material=.56){
     output[cursor++]=a[0];output[cursor++]=a[1];output[cursor++]=a[2];
     output[cursor++]=col[0]*k;output[cursor++]=col[1]*k;output[cursor++]=col[2]*k;
-    output[cursor++]=.56;output[cursor++]=0;output[cursor++]=0;output[cursor++]=0;
+    output[cursor++]=material;output[cursor++]=0;output[cursor++]=0;output[cursor++]=0;
   }
   const localId=Symbol("local explorer");
   const falls=new Set();
@@ -26,6 +26,8 @@ const tidePlayerMesh = (() => {
     if(falls.delete(id)&&typeof tideRagdollReset==='function')tideRagdollReset(id);
   }
   function clear(){
+    previousBoard.clear();
+    mesh.moving=false;
     for(const id of falls)if(id!==localId)release(id);
     shadows.length=0;
   }
@@ -52,7 +54,8 @@ const tidePlayerMesh = (() => {
     // The foot height already includes ballistic travel and moving platforms.
     // Jump height controls the bend of the limbs only.
     const air=p.grounded===false?smooth(number(p.jumpHeight)/.095):0;
-    const gait=clip(p.gait)*(1-air)*(1-slide);
+    const heels=smooth((slide-.648)/.352);
+    const gait=clip(p.gait)*(1-air)*(1-.48*slide)*(1-heels);
     const forward=clamp(number(p.moveForward,1),-1,1);
     const strafe=clamp(number(p.moveRight),-1,1);
     const pitch=clamp(number(p.pitch),-1.42,1.42);
@@ -102,7 +105,7 @@ const tidePlayerMesh = (() => {
       const tuck=air*(.74+.18*side);
       const reachZ=forward*(step*(27+17*sprint)-flight*16);
       const footU=side*(13+lift*4+4*slide)+strafe*step*14;
-      const footV=7+reachZ+tuck*(side*17+4)+(86+12*side)*slide;
+      const footV=7+reachZ+tuck*(side*17+4)+14*slide+(72+12*side)*heels;
       let base=lift*11+flight*19+tuck*23;
       if(abs(ground-y)<.009){
         const foot=body(footU,0,footV);
@@ -120,7 +123,7 @@ const tidePlayerMesh = (() => {
       const shoulder=spine(side*21,131,0);
       const sway=sin(beat*1.13+side*.6);
       const arc=.39+.08*sway+.09*gait+max(0,-side*lean)*1.52+.94*air+.28*slide;
-      const swing=-step*forward*(.69+.37*sprint)+.06*sway+.1*air-.36*slide;
+      const swing=-step*forward*(.69+.37*sprint)+.06*sway+.1*air+.28*slide-.64*heels;
       const reach=(from,L,angle,pitch)=>[
         from[0]+side*L*sin(angle)*cos(pitch),
         from[1]-L*cos(angle)*cos(pitch),
@@ -131,7 +134,7 @@ const tidePlayerMesh = (() => {
         mix(swing-draw*.48-guard*.25,PI*.5+aim-.12,jab));
       const drag=-gait*forward*sin(phase-.68);
       const wrist=reach(elbow,35+15*jab,mix(.13+.1*sway+.72*air+.34*slide,-.13,jab),
-        mix(.18+.1*sway+drag*(.61+.23*sprint)+.36*sprint*gait+.35*air-.82*slide+
+        mix(.18+.1*sway+drag*(.61+.23*sprint)+.36*sprint*gait+.35*air+.42*slide-1.24*heels+
           draw*1.69+guard*2.35,PI*.5+aim+.12,jab));
       const hand=reach(wrist,10,mix(.12+.25*sin(beat-1.25)+.44*air,0,jab),
         mix(.29+swing*.38-.89*slide+draw*1.61+guard*2.3,PI*.5+aim,jab));
@@ -160,7 +163,12 @@ const tidePlayerMesh = (() => {
       impulse={id:++impact,velocity:[dx*speed,.16,dz*speed]};
       falls.add(id);
     }
-    return tideRagdoll(id,clock,target,impulse,fall);
+    const sn=sin(number(p.heading)),cs=cos(number(p.heading));
+    const f=number(p.moveForward),r=number(p.moveRight);
+    return tideRagdoll(id,clock,target,impulse,fall,{
+      base:[p.x,p.y,p.z],air:p.grounded===false,
+      x:sn*f+cs*r,z:sn*r-cs*f
+    });
   }
 
   // The first-person camera and body consume world-space joint centres.
@@ -290,27 +298,83 @@ const tidePlayerMesh = (() => {
     return face(0,163,0);
   }
 
+  const previousBoard=new Map();
+  const boardFields=['x','y','z','heading','pitch','gait','sprint','slide','jumpHeight','stridePhase','fall','punch'];
+  function mapView(cam){
+    // Read display dimensions rather than the supersampled render target.
+    const pixel=clamp(2*number(cam.sy,4)/max(1,number(window.innerHeight,800)),.001,.026);
+    const yaw=number(cam.yaw),pitch=number(cam.pitch,.84);
+    const c=cos(yaw),s=sin(yaw),h=sin(pitch),v=cos(pitch);
+    return {pixel,scale:clamp(245*pixel,1,2.35),right:[c,0,s],up:[s*h,v,-c*h]};
+  }
+
+  function miniature(view,start,p,head,color){
+    const {scale,pixel,right,up}=view;
+    // Enlarge only the drawn figure around its transmitted soles. A flying
+    // explorer's altitude and all physics stay in island coordinates.
+    if(scale!==1){
+      for(let i=start;i<cursor;i+=10){
+        output[i]=p.x+(output[i]-p.x)*scale;
+        output[i+1]=p.y+(output[i+1]-p.y)*scale;
+        output[i+2]=p.z+(output[i+2]-p.z)*scale;
+      }
+    }
+    const centre=[p.x,p.y,p.z].map((base,i)=>
+      base+(head[i]-base)*scale+up[i]*(.012*scale+8*pixel));
+    // A camera-facing, depth-tested kite. Its rim and facets share edges,
+    // avoiding coplanar outlines or an interactive overlay above the board.
+    const corner=(x,y)=>centre.map((v,i)=>v+pixel*(right[i]*x+up[i]*y));
+    const ring=k=>[corner(0,4*k),corner(5*k,0),corner(0,-6*k),corner(-5*k,0)];
+    const outside=ring(1),inside=ring(.72);
+    const ink=rgb('#1b2927'),tint=rgb(color);
+    function tri(a,b,c,t,k){
+      vertex(a,t,k,2);vertex(b,t,k,2);vertex(c,t,k,2);
+    }
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      tri(outside[i],outside[j],inside[i],ink,1);
+      tri(inside[i],outside[j],inside[j],ink,1);
+      tri(centre,inside[i],inside[j],tint,[1,.78,.89,1][i]);
+    }
+  }
+
   function mesh(time,s,cam) {
     if(room!==s?.code){clear();room=s?.code}
     shadows.length=0;
-    if(!cam.roam || !s?.players?.length){clear();window.TidePlayerTags.clear();return null}
+    mesh.moving=false;
+    if(!s?.players?.length){clear();window.TidePlayerTags.clear();return null}
     const peers=window.TidePresence?.peers()||[];
     if(!peers.length){clear();window.TidePlayerTags.clear();return null}
     const quiet=typeof calm!=='undefined'&&calm.matches;
+    const board=cam.roam?null:mapView(cam);
     const heads=[];
     cursor=0;
     for(const [seat,player] of s.players.entries()){
       if(player.id==='me'||shadows.length===3)continue;
       const p=peers.find(peer=>peer?.id===player.id);
       if(!p||![p.x,p.y,p.z].every(Number.isFinite))continue;
-      const shadow=[p.x,p.y,p.z,57*unit];
+      const shadow=[p.x,p.y,p.z,57*unit*(board?board.scale:1)];
       if(p.fall>0)shadow.fall=clip(p.fall);
+      if(p.jumpHeight>0)shadow.jumpHeight=number(p.jumpHeight);
       shadows.push(shadow);
+      const start=cursor;
       const head=portrait(p,seat,player.color,quiet?1:time,quiet?performance.now()*.001:time);
+      if(board){
+        miniature(board,start,p,head,player.color);
+        const last=previousBoard.get(p.id);
+        if(!last||p.fall>0||p.punch>0||boardFields.some(k=>abs(number(last[k])-number(p[k]))>.00001))mesh.moving=true;
+        previousBoard.set(p.id,{...p});
+      }
       heads.push({player,pose:p,head});
     }
     for(const id of falls)if(id!==localId&&!heads.some(h=>h.player.id===id))release(id);
-    window.TidePlayerTags.update(heads,cam.roam);
+    if(board){
+      for(const id of previousBoard.keys())if(!heads.some(h=>h.player.id===id))previousBoard.delete(id);
+      window.TidePlayerTags.clear();
+    }else{
+      previousBoard.clear();
+      window.TidePlayerTags.update(heads,cam.roam);
+    }
     return cursor?output.subarray(0,cursor):null;
   }
   window.addEventListener?.('pagehide',clear);

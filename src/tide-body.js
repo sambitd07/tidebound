@@ -2,6 +2,9 @@
 // half-size world units once, after posing. +X right, +Y up, +Z forward.
 const tideBodyMesh = (() => {
   const unit=.0005;
+  // Camera crouch ends at smoothstep(.6). Only the remaining range
+  // extends the legs into a heel-led slide.
+  const crouch=.648;
   const stream=new Float32Array(30*700);
   const colors=new Map();
   const {sin,cos,hypot,PI}=Math;
@@ -107,21 +110,24 @@ const tideBodyMesh = (() => {
     bone(waist,chest,[[0,14,10],[.15,17,12],[.5,15,11],[.86,21,13],[1,14,10]],9);
   }
 
-  function leg(side,phase,gait,sprint,forward,strafe,bob,back,air,rise,impact,slide,rig,weight){
+  function leg(side,phase,gait,sprint,forward,strafe,bob,back,air,rise,impact,slide,extension,rig,weight){
     // At sprint speed only the centre of each stance is in contact.
     // The foot recovers behind the body, then reaches for the next stride.
     const wave=side*sin(phase), step=side*cos(phase);
     const swing=(wave*.37+Math.asin(wave)*1.26/PI)*gait;
     const lift=Math.max(0,step)*gait;
     const flight=ease((step+.75)/1.75)*gait*sprint;
-    const stride=forward*(swing*(37+20*sprint)-flight*16);
+    // Shorten the stride as the hips drop. A full sprint backswing at
+    // crouch height would fold the trailing knee beneath the sole.
+    const reach=1-(.34+.31*sprint)*ease(slide/crouch);
+    const stride=forward*reach*(swing*(37+20*sprint)-flight*16);
     const dip=6*wave*wave*gait*(1-sprint);
     // Lower the hips and lead with one heel. Solve the knees from these
     // contacts throughout the blend so they fold before either leg extends.
     const hip=[side*10,91+bob*.55-impact*4-dip-65*slide,back+3+23*slide];
     const tuck=air*(.72+side*.15+.13*rise);
     const foot=[side*(11+4*slide)+strafe*swing*8,2+lift*9+flight*19+tuck*21,
-                back+10+stride+tuck*(side*17+4-11*rise)+(86+12*side)*slide];
+                back+10+stride+tuck*(side*17+4-11*rise)+30*slide+(56+12*side)*extension];
     // Solve the two-link leg in its forward plane. Limit extension during
     // long strides, then fold the knee forward as the heel comes up.
     const ankle=offset(foot,0,9,-2);
@@ -191,14 +197,15 @@ const tideBodyMesh = (() => {
     const air=pose.grounded===false?ease((pose.jumpHeight||0)/.095):0;
     const rise=Math.max(-1,Math.min(1,(pose.verticalSpeed||0)/1.17));
     const impact=clip(pose.landing||0);
-    const cycle=gait*(1-air)*(1-.6*impact)*(1-slide)*(1-fall);
+    const extension=ease((slide-crouch)/(1-crouch));
+    const cycle=gait*(1-air)*(1-.6*impact)*(1-.48*slide)*(1-extension)*(1-fall);
     const down=ease((-pitch-.08)/1.03),back=-13-6*down;
     const narrow=1-ease((aspect-.5)/1.15);
     const breath=typeof calm!=='undefined'&&calm.matches?0:.48*sin(timeSeconds*2.8);
     const forward=pose.moveForward??1,strafe=pose.moveRight??0;
     upperBody(bob,back,slide,drop,rig,weight);
     for(const side of [-1,1]){
-      leg(side,phase,cycle,sprint,forward,strafe,bob,back,air,rise,impact,slide,rig,weight);
+      leg(side,phase,cycle,sprint,forward,strafe,bob,back,air,rise,impact,slide,extension,rig,weight);
       // The hand trails the elbow, then drops and rebounds on landing.
       const swing=-side*sin(phase-.22)*cycle;
       const drag=-side*sin(phase-.72)*cycle;
@@ -221,9 +228,9 @@ const tideBodyMesh = (() => {
       wrist[0]+=side*7*slide;
       wrist[1]-=drop+(8-18*down)*slide-4*slide*(1-slide);
       wrist[2]+=(3+11*down)*slide;
-      const extension=punch?strikeArms(shoulder,elbow,wrist,side,punch,aim,165+bob-drop):0;
+      const punchReach=punch?strikeArms(shoulder,elbow,wrist,side,punch,aim,165+bob-drop):0;
       if(slide)wrist[1]=Math.max(9+9*down,wrist[1]);
-      const bend=mix(1.32*down+flop*.39,-aim,extension);
+      const bend=mix(1.32*down+flop*.39,-aim,punchReach);
       const fist=offset(wrist,-side*(2+flop),2-13*sin(bend),13*cos(bend));
       if(rig){
         const suffix=side<0?'L':'R';

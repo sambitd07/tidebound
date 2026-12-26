@@ -53,6 +53,46 @@ const scene=new Function('assert','crypto','window','$','matchMedia',engine+
  rebuildScene(state.board);
  assert(!cam.canStand(p.x,p.y),'new settlement');
  assert(cam.canStand((p.x+q.x)/2,(p.y+q.y)/2),'road deck');
+ // Sample the actual deck triangles along each hex approach. Joined
+ // decks must stay covered through the turn, unlike competing end caps.
+ const center=vertices.findIndex((_,v)=>edges.filter(e=>e.a===v||e.b===v).length===3);
+ const hub=vertices[center];
+ const spokes=edges.flatMap(({a,b},i)=>a===center||b===center?[{i,p:vertices[a===center?b:a]}]:[]);
+ const snapshot=state;
+ function junction(...owners){
+  state={...snapshot,sites:{},trails:Object.fromEntries(owners.map((id,i)=>[spokes[i].i,id]))};
+  verts=[];roadNetwork(state.board,id=>id==='me'?'#ea4422':'#2299cc',false,0);
+  assert(verts.every(Number.isFinite));
+  return (x,z,y)=>{
+   for(let k=0;k<verts.length;k+=3*stride){
+    const at=j=>k+j*stride;
+    if([0,1,2].some(j=>Math.abs(verts[at(j)+1]-y)>1e-6))continue;
+    const sides=[0,1,2].map(j=>{
+     const i=at(j),n=at((j+1)%3);
+     return (x-verts[i])*(verts[n+2]-verts[i+2])-(z-verts[i+2])*(verts[n]-verts[i]);
+    });
+    if(sides.every(d=>d>=-1e-9)||sides.every(d=>d<=1e-9))return true;
+   }
+   return false;
+  }
+ }
+ for(const owners of [['me','me'],['me','me','me'],['me','me','other']]){
+  const covered=junction(...owners);
+  for(let i=0;i<owners.length;i++){
+   const {p}=spokes[i],dx=p.x-hub.x,dz=p.y-hub.y;
+   if(owners[i]==='other')continue;
+   for(let j=0;j<=16;j++){
+    const d=j*.01;
+    assert(covered(hub.x+d*dx,hub.y+d*dz,.191),'continuous deck');
+   }
+   for(const side of [-.066,.066])for(const d of [.138,.142]){
+    assert(covered(hub.x+d*dx-side*dz,hub.y+d*dz+side*dx,.205),'continuous trim');
+   }
+  }
+ }
+ assert(!junction('me','other')(hub.x,hub.y,.191),'separate owner caps');
+ state=snapshot;
+ verts=[];roadNetwork(state.board,()=>state.players[0].color,false,0);verts=[];
  const saved=verts;verts=[];
  foliageClusters(state.board,()=>{});
  const growth=new Float32Array(verts);verts=saved;
@@ -126,6 +166,6 @@ const scene=new Function('assert','crypto','window','$','matchMedia',engine+
  }
  rollBodies=[];rollMesh=null;
  assert.equal(movingObstacles().length,0);
- console.log('Passed step and slide clearance, trees, mushrooms, wheat, buildings, robber, roads and moving dice.',{rocks,steps,fields,tiny});
+ console.log('Passed step and slide clearance, trees, mushrooms, wheat, buildings, robber, road junctions and moving dice.',{rocks,steps,fields,tiny});
 `);
 scene(assert,crypto,window,id=>id==='board'?board:{clientWidth:0},()=>({matches:false}));

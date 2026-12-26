@@ -360,7 +360,7 @@ body.playing #roomLabel{margin-right:6px}
 <output id="roamFPS" aria-live="off">– FPS</output>
 <div id="roamHelp">
 <div id="roamStatus" role="status"></div>
-<div class="desktopKeys"><kbd>WASD</kbd> Move <kbd>Mouse</kbd> Look <kbd>Shift</kbd> Sprint <kbd>C</kbd> Slide <kbd>Space</kbd> Jump <kbd>F</kbd>&nbsp;Punch <kbd>Esc</kbd> Exit</div>
+<div class="desktopKeys"><kbd>WASD</kbd> Move <kbd>Mouse</kbd> Look <kbd>Shift</kbd> Sprint <kbd>C</kbd> Crouch / Slide <kbd>Space</kbd> Jump <kbd>F</kbd>&nbsp;Punch <kbd>Esc</kbd> Exit</div>
 <div class="touchKeys">Drag left to move · Drag right to look</div>
 </div>
 <button id="hudToggle" class="edgeTab" type="button" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="controlRail" aria-keyshortcuts="H" data-tip="Collapse sidebar (H)">
@@ -404,7 +404,7 @@ body.playing #roomLabel{margin-right:6px}
 <dialog id="chooseDialog" aria-labelledby="chooseHeading"><div class="bar"><h2 id="chooseHeading"></h2><button data-close aria-label="Close resource selection"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="chooseHint"></p><div id="quantities"></div><button id="confirmChoice" class="primary">Confirm</button><div class="err" id="choiceError" role="alert"></div></dialog>
 <dialog id="guide" aria-label="Island guide"><div class="bar"><h2>Island guide</h2><button data-close aria-label="Close guide"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 <h3>Explore the island</h3><p>Press H or use the right arrow tab to collapse or reopen the sidebar. The left tab controls the build panel. Scroll the right panel to see player details and turn history. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
-<h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C while moving to slide, then release to stop sliding. Press Space to jump, even during a slide. Click or press F to punch. A nearby explorer can tumble and get back up without losing cards or points. Press Escape to return to the board. Live play continues while you explore.</p><p>Other explorers see your name and movement. Direct connections can share your network address with them. If a direct connection fails, movement goes through the game server.</p><p>The island cycles through day and night. Weather changes as you play.</p>
+<h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C to crouch, or press C while sprinting to slide. Keep holding C after the slide to stay crouched. Press Space to jump, even during a slide. Click or press F to punch. If punched, use WASD to steer in the air and wriggle on the ground until you get up. You keep your cards and points. Press Escape to return to the board. Live play continues while you explore.</p><p>Other explorers see your name and movement. Direct connections can share your network address with them. If a direct connection fails, movement goes through the game server.</p><p>The island cycles through day and night. Weather changes as you play.</p>
 <h3>Found your settlements</h3><p>Place a settlement and a connected road, then repeat in reverse player order. Your second settlement supplies one good from each neighboring productive tile.</p>
 <h3>Collect and trade</h3><p>Roll the dice. Matching tiles pay one good per settlement and two per city. A seven makes anyone holding over seven goods discard half, rounded down. Drag the robber to another tile or select its number. This blocks production there. Choose an eligible neighbor and draw one face-down resource card. Development cards stay protected.</p>
 <p>Offer trades to players or exchange goods with the bank. A settlement at a port unlocks its lower rate. Select a good in your hand to set the bank offer.</p>
@@ -423,9 +423,11 @@ let unlocked=false;
 const enabled={music:localStorage.getItem('tideMusic')!=='off',fx:localStorage.getItem('tideEffects')!=='off'};
 function clip(name){return '/catan/audio/'+name+'.mp3'}
 function effect(name,gain=.48){
+ if(name?.startsWith('fp_')&&!cam.roam)return;
  if(!unlocked||!enabled.fx||!volume.fx||document.hidden||!name||activeEffects.size>=4)return;
  const sound=new Audio(clip(name));
  effectLevels.set(sound,gain);
+ if(name.startsWith('fp_'))sound.explore=true;
  sound.volume=gain*volume.fx/100;
  activeEffects.add(sound);
  sound.onended=sound.onerror=()=>activeEffects.delete(sound);
@@ -689,7 +691,7 @@ async function refresh(){
  const tag=state?.code===room?roomTags.get(room):null;
  const backoff=()=>{delay=Math.min(state?.phase==='lobby'?10000:5000,delay*1.5)};
  try{
-  const r=await fetch('/catan/api?room='+encodeURIComponent(room),{
+  const r=await fetch('/catan/api?room='+encodeURIComponent(room)+(cam.roam?'':'&presence=1'),{
    cache:'no-store',signal:controller.signal,headers:tag?{'If-None-Match':tag}:{}
   });
   if(!current())return;
@@ -706,10 +708,21 @@ async function refresh(){
   $('connection').hidden=true;
   const next=r.headers.get('ETag');
   if(next&&next===tag){backoff();return}
+  // Motion changes the presence suffix without changing the game revision.
+  // Preserve active dialogs, selection and the island mesh on these updates.
+  if(!cam.roam&&Array.isArray(j.peers)&&tag&&next&&
+     next.replace(/-p[0-9._]*"$/,'"')===tag.replace(/-p[0-9._]*"$/,'"')){
+   roomTags.set(room,next);
+   delay=2500;
+   TidePresence.board(j);
+   return;
+  }
   await revealRoll(j);
   if(!current())return;
   if(next)roomTags.set(room,next);else roomTags.delete(room);
-  delay=2500;soundChange(state,j);state=j;render();
+  delay=2500;soundChange(state,j);state=j;
+  if(!cam.roam&&Array.isArray(j.peers))TidePresence.board(j);
+  render();
  }catch(e){if(current()){$('connection').hidden=false;backoff()}}
  finally{if(current()){pendingPoll=null;startPoll()}}
 }
@@ -731,7 +744,7 @@ $('leave').onclick=()=>{
  stopPoll();roomTags.delete(code);delay=2500;
  TideInspector.update(null);TideDice.reset();TideHarvest.reset();TideLife.reset();
  $('room').value=code;
- state=null;mode=null;TideChat.sync(null);TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
+ TidePresence.stop();state=null;mode=null;TideChat.sync(null);TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
  $('entry').classList.remove('hidden');$('game').classList.add('hidden');
  document.body.classList.remove('playing');
  $('roomLabel').textContent='';$('copyRoom').classList.add('hidden');$('leave').classList.add('hidden');
@@ -932,6 +945,7 @@ function render(){
 <!-- include tide-placement.js -->
 <!-- include tide-dice.js -->
 <!-- include tide-fire.js -->
+<!-- include tide-explore-audio.js -->
 <!-- include tide-combat.js -->
 <!-- include tide-realtime.js -->
 <!-- include tide-presence.js -->

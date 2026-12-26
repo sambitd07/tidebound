@@ -9,6 +9,7 @@ const source = fs.readFileSync(process.argv[2] || path.join(__dirname,'../dist/_
 let now = Date.now();
 const worker = new Function('Date',source)({now:()=>now});
 const db = new DatabaseSync(':memory:');
+let reads=0;
 const env = {
   SESSION_SIGNING_KEY:crypto.randomUUID(),
   TIDEBOUND_PASSWORD:crypto.randomUUID(),
@@ -18,7 +19,7 @@ const env = {
       let args=[];
       return {
         bind(...values){args=values;return this},
-        first(){return stmt.get(...args)??null},
+        first(){reads++;return stmt.get(...args)??null},
         run(){return {meta:stmt.run(...args)}},
       };
     }
@@ -53,7 +54,18 @@ async function test(){
   await send(c,{type:'join',room,name:'C'});
   const post=(who,frames=[],extra={},status=200)=>send(who,{type:'presence',room,frames,...extra},status);
   const poll=()=>request('/api?room='+room,{headers:{Cookie:a}});
+  const watch=(cookie,etag,code=room)=>request('/api?room='+code+'&presence=1',{
+    headers:{Cookie:cookie,...(etag?{'If-None-Match':etag}:{})}
+  });
   const tag=(await poll()).headers.get('ETag');
+  assert.equal((await watch('')).status,401);
+  const quiet=await watch(b,tag);
+  assert.equal(quiet.status,200);
+  assert.deepEqual((await quiet.json()).peers,[]);
+  const quietTag=quiet.headers.get('ETag');
+  assert.notEqual(quietTag,tag);
+  assert.equal((await watch(d,quietTag)).status,403);
+  assert.equal((await watch(b,quietTag)).status,304);
   assert.ok(tag);
   const saved=()=>db.prepare('SELECT revision,data FROM tidebound_v2_rooms WHERE code=?').get(room);
   const initial=saved();
@@ -78,17 +90,30 @@ async function test(){
   assert.deepEqual(await post(b),{peers:[]});
   assert.deepEqual(await post(a,walk),{peers:[]});
   const first=now;
+  const count=reads;
+  const moving=await watch(b,quietTag);
+  assert.equal(reads,count+1,'Passive presence must use the existing room query');
+  assert.equal(moving.status,200);
+  const movingTag=moving.headers.get('ETag');
+  assert.notEqual(movingTag,quietTag);
+  assert.deepEqual((await moving.json()).peers,[{id,frames:walk,seq:first,age:0}]);
+  assert.deepEqual((await (await watch(a)).json()).peers,[],'Do not include own pose');
   now+=139;
+  assert.equal((await watch(b,movingTag)).status,304,'Elapsed time alone should not invalidate the view');
   assert.deepEqual(await post(b),{peers:[{id,frames:walk,seq:first,age:139}]});
   assert.deepEqual(await post(a,[pose(0,1)]),{peers:[],skipped:true});
   now+=1;
   const racing=await Promise.all([post(a,[pose(0,2)]),post(a,[pose(0,3)])]);
   assert.equal(racing.filter(r=>r.skipped).length,1);
+  assert.equal((await watch(b,movingTag)).status,200,'Movement invalidates a passive viewer tag');
   const seen=(await post(c,[pose(0)])).peers;
   assert.equal(seen.length,1);
   assert.equal(seen[0].seq,now);
   assert.ok([2,3].includes(seen[0].frames[0].x));
   assert.equal((await post(b)).peers.length,2);
+  const together=await watch(b);
+  const togetherTag=together.headers.get('ETag');
+  assert.equal((await together.json()).peers.length,2);
   assert.equal((await post(a)).peers.length,1);
   assert.deepEqual(saved(),initial);
   assert.equal((await poll()).headers.get('ETag'),tag);
@@ -99,14 +124,23 @@ async function test(){
   await send(b,{type:'join',room:other,name:'B'});
   assert.deepEqual(await post(b,[],{room:other}),{peers:[]});
   assert.equal((await post(a,walk,{room:other})).skipped,true);
+  assert.deepEqual((await (await watch(b,undefined,other)).json()).peers,[]);
   await post(a,[],{leave:true});
+  const left=await watch(b,togetherTag);
+  assert.equal(left.status,200);
+  assert.equal((await left.json()).peers.length,1);
   assert.deepEqual((await post(b)).peers.map(p=>p.id),[(await (await poll()).json()).players[2].id]);
   assert.equal((await post(a,walk)).skipped,true);
   now+=140;
   assert.equal((await post(a,walk)).skipped,undefined);
   now+=4999;
   assert.deepEqual((await post(b)).peers,[{id,frames:walk,age:4999,seq:now-4999}]);
+  const last=await watch(b);
+  assert.deepEqual((await last.json()).peers,[{id,frames:walk,age:4999,seq:now-4999}]);
   now++;
+  const expired=await watch(b,last.headers.get('ETag'));
+  assert.equal(expired.status,200);
+  assert.deepEqual((await expired.json()).peers,[]);
   assert.deepEqual(await post(b),{peers:[]});
   assert.equal(db.prepare('SELECT count(*) AS n FROM tidebound_presence').get().n,2);
   assert.deepEqual(saved(),initial);

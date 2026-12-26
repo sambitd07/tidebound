@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const read=file=>fs.readFileSync(__dirname+'/../src/'+file,'utf8');
 const source=read('tide-presence.js'),worker=read('worker.template.js');
-const validate=new Function('requireGame',worker.slice(worker.indexOf('const poseLimits='),worker.indexOf('async function presence('))+';return validatePresence')(assert.ok);
+const validate=new Function('requireGame',worker.slice(worker.indexOf('const poseLimits='),worker.indexOf('async function explorerExchange('))+';return validatePresence')(assert.ok);
 function simulation(){
  let now=10000, serial=0;
  const timers=new Map(), rows=new Map(), calls=[], failures=[];
@@ -72,7 +72,7 @@ function simulation(){
    peers:window.TidePresence.peers
   });
  }
- return {advance,client,timers,now:()=>now};
+ return {advance,client,timers,rows,now:()=>now};
 }
 const response=body=>({ok:true,json:async()=>body});
 async function exchange(){
@@ -240,7 +240,75 @@ async function fastPath(){
  assert.equal(solo.calls().length,0,'no discovery traffic in a solo room');
  solo.exit();
 }
+async function passiveView(){
+ const {advance,client,timers,rows,now}=simulation(),a=client('a'),b=client('b');
+ const snapshot=()=>{
+  const peers=[...rows.values()].filter(row=>row.id!=='b'&&now()-row.seq<5000)
+   .map(row=>({...row,age:now()-row.seq}));
+  return {...b.state,peers};
+ };
+ a.enter(.3);await advance(100);
+ b.window.TidePresence.board(snapshot());
+ assert.equal(b.peers().length,1);
+ assert.equal(b.peers()[0].x,.3);
+ for(let i=0;i<25;i++){
+  a.cam.roam.base[0]+=.04;
+  Object.assign(a.cam.roam,{gait:1,moveRight:1,stridePhase:i*.12});
+  await advance(100);
+ }
+ const changed=snapshot(), target=changed.peers[0].frames.at(-1).x;
+ assert(target>.75,'explorer must publish to a passive seat');
+ b.window.TidePresence.board(changed);
+ assert.equal(b.peers()[0].x,.3,'viewer should not warp on a fresh batch');
+ await advance(450);
+ const mid=b.peers()[0];
+ assert(mid.x>.3&&mid.x<target,'passive viewer interpolates the gap');
+ await advance(2000);
+ assert.equal(b.peers()[0].x,target);
+ assert.equal(b.peers()[0].gait,0,'freeze at rest rather than mid-stride');
+ b.window.TidePresence.board(changed);
+ assert.equal(b.peers()[0].x,target,'a duplicate response must not replay motion');
+ b.window.TidePresence.board({...changed,code:'STALE',peers:[]});
+ assert.equal(b.peers().length,1);
+ assert.equal(b.calls().length,0,'no board network requests');
+ const bad=['me','other-seat'].map(id=>({...changed.peers[0],id}));
+ b.window.TidePresence.board({...changed,peers:bad});
+ assert.deepEqual(b.peers(),[],'removals and roster checks');
+ b.reduced=true;
+ b.window.TidePresence.board(snapshot());
+ assert.equal(b.peers()[0].x,snapshot().peers[0].frames.at(-1).x,'reduced motion snaps to latest');
+ const draws=b.draws;
+ assert(draws>0);
+ await advance(6600);
+ assert(b.draws>draws,'reduced motion redraw on expiry');
+ assert.deepEqual(b.peers(),[],'offline expiry on the board');
+ b.window.TidePresence.board(snapshot());
+ assert.equal(b.peers().length,1);
+ b.window.TidePresence.stop();
+ assert.deepEqual(b.peers(),[],'reset on room exit');
+ assert.equal(b.calls().length,0);
+ a.exit();await advance(0);
+ assert.equal(timers.size,0);
+}
+async function mixedRoom(){
+ const {advance,client,timers}=simulation(),a=client('a'),b=client('b');
+ let live=false;
+ a.window.TideRealtime={create(){
+  return {update(){},send(){},drain:()=>[],connected:id=>live&&id==='b',close(){}};
+ }};
+ a.state.players.push({id:'c'});
+ a.enter();b.enter(1);await advance(1200);
+ live=true;
+ const before=a.calls().length;
+ await advance(10800);
+ const samples=a.calls().slice(before).filter(x=>x.request.frames.length);
+ assert(samples.length>=5&&samples.length<=7,'low-rate snapshots for passive seats with direct peers');
+ assert(a.calls().length-before<=7,'no high-rate relay in mixed room');
+ a.exit();b.exit();await advance(0);
+ assert.equal(timers.size,0);
+}
 (async()=>{
+ await passiveView();await mixedRoom();
  await fastPath();await exchange();await interpolation();await lifecycle();await offlineExpiry();await briefMovement();await retry();
- console.log('Passed live movement batching, interpolation, idle heartbeat, exit, expiry, abort and retry.');
+ console.log('Passed passive viewer interpolation, mixed room publishing, live movement batching, interpolation, idle heartbeat, exit, expiry, abort and retry.');
 })().catch(error=>{console.error(error);process.exitCode=1});

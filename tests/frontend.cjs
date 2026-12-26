@@ -40,7 +40,7 @@ async function api(url, options = {}) {
         assert.equal(a.room, game.code);
         if (a.type !== 'join') action(game, 'host', a);
       }
-    } else assert.equal(url, '/catan/api?room=' + game.code);
+    } else assert(['/catan/api?room='+game.code,'/catan/api?room='+game.code+'&presence=1'].includes(url));
     return Response.json(view(game, 'host'));
   } catch (error) {
     errors.push(error);

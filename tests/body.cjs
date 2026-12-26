@@ -103,6 +103,19 @@ assert(Math.max(...seated.map(p=>p.y))<.041,'torso follows lowered view');
 assert(Math.max(...soles(seated).map(p=>p.z))>.045,'front leg extends along the ground');
 assert(seated.some(p=>p.visible && p.z>.034),'sliding knees visible below the horizon');
 assert.deepEqual(seated,slidePose(1,{sliding:false}),'momentum ending must not snap the mesh');
+// Holding crouch still permits a short alternating gait, while sliding
+// extends both heels and suppresses the step. Include sprint carry-over.
+const crouchWalk=phase=>slidePose(.648,{sliding:false,gait:1,stridePhase:phase});
+const leftStep=crouchWalk(-Math.PI/2),rightStep=crouchWalk(Math.PI/2);
+const leadingSole=pts=>Math.max(...pts.filter(p=>p.x>0&&p.y<.001).map(p=>p.z));
+assert(leadingSole(rightStep)>leadingSole(leftStep)+.01,'crouching retains alternating steps');
+assert(leadingSole(seated)>leadingSole(rightStep)+.02,'only a slide extends the lead heel');
+for(const moveForward of [-1,0,1])for(const slide of [.648,.73,.81]){
+  for(let i=0;i<16;i++){
+    const pts=slidePose(slide,{gait:1,sprint:1,stridePhase:i*Math.PI/8,moveForward,moveRight:moveForward?0:1});
+    assert(pts.every(p=>p.y>-.0001),'knees stay above the floor through the crouch-to-slide transition');
+  }
+}
 for(const aspect of [.56,16/9]){
   let previous;
   for(let i=0;i<=48;i++){
@@ -187,4 +200,4 @@ for(let i=0;i<=72;i++){
 }
 assert(Math.max(...last.filter((_,i)=>i%10===1))<.03,'simulated body lands');
 assert.notDeepEqual(draw(rest),last,'impact changes the world-space mesh');
-console.log('Passed first-person gait, slide, punch, world-space ragdoll and camera independence.');
+console.log('Passed first-person gait, crouch, slide, punch, world-space ragdoll and camera independence.');

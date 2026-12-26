@@ -22,8 +22,48 @@ peers=[pose,pose];
 const initial=draw().slice();
 assert.ok(initial.length%30===0&&initial.length/30<2000);
 assert.deepEqual(shadows(),[[.5,.1,-.5,.0285]]);
-assert.equal(mesh(0,state,{}),null);
-assert.equal(shadows().length,0);
+// Board mode samples the same live packet but only draws a small, constant
+// screen-size diamond above the miniature. Height and heading remain live.
+{
+  window.innerHeight=800;
+  const board={roam:null,sy:4,pitch:.78,yaw:.43};
+  const base=mesh(0,state,board).slice();
+  assert.ok(base.every(Number.isFinite));
+  assert.ok(base.length>initial.length&&base.length-initial.length<500);
+  assert.ok(mesh.moving);
+  assert.equal(window.TidePlayerTags.visibleCount,0);
+  assert.ok(shadows()[0][3]>.0285);
+  const factor=shadows()[0][3]/.0285;
+  for(let i=0;i<initial.length;i+=10){
+    for(const [k,anchor] of [pose.x,pose.y,pose.z].entries()){
+      assert.ok(Math.abs(base[i+k]-anchor-(initial[i+k]-anchor)*factor)<2e-7);
+    }
+  }
+  for(const [yaw,pitch,sy] of [[.43,.78,4],[2.6,1.25,1],[0,.25,6]]){
+    const data=mesh(0,state,{...board,yaw,pitch,sy});
+    const xs=[],ys=[],unit=2*sy/window.innerHeight;
+    let foundColor=false;
+    for(let i=initial.length;i<data.length;i+=10){
+      const x=data[i],y=data[i+1],z=data[i+2];
+      xs.push((x*Math.cos(yaw)+z*Math.sin(yaw))/unit);
+      ys.push((y*Math.cos(pitch)+(x*Math.sin(yaw)-z*Math.cos(yaw))*Math.sin(pitch))/unit);
+      if(rgb(players[1].color).every((c,j)=>Math.abs(data[i+j+3]-c)<1e-6))foundColor=true;
+    }
+    assert.ok(foundColor,'locator has the correct seat tint');
+    for(const values of [xs,ys])assert.ok(Math.abs(Math.max(...values)-Math.min(...values)-10)<.001);
+  }
+  assert.equal(mesh.moving,false,'camera motion is independent of peer motion');
+  peers=[{...pose,x:.58,y:.38,jumpHeight:.28,grounded:false}];
+  const airborne=mesh(.3,state,board);
+  assert.ok(mesh.moving);
+  assert.ok(Math.min(...airborne.filter((v,i)=>i%10===1))>=.38);
+  assert.equal(shadows()[0].jumpHeight,.28,'altitude is never magnified');
+  peers=[];
+  assert.equal(mesh(.4,state,board),null);
+  assert.equal(shadows().length,0);
+  assert.equal(mesh.moving,false);
+  console.log('Board miniatures, zoom-independent seat locator, flight and departure passed.');
+}
 peers=[3,2,1].map(i=>({...pose,x:i,id:String(i)}));
 const all=draw();
 assert.equal(all.length,3*initial.length);
@@ -44,7 +84,8 @@ function sample(overrides={},time=0){
   peers=[packet];
   const data=draw(time);
   assert.ok(data.every(Number.isFinite));
-  assert.deepEqual(shadows(),[[packet.x,packet.y,packet.z,.0285]]);
+  assert.deepEqual([...shadows()[0]],[packet.x,packet.y,packet.z,.0285]);
+  assert.equal(shadows()[0].jumpHeight||0,packet.jumpHeight);
   let top=-Infinity,sole=Infinity,reach=-Infinity,pupilX=0,pupilZ=0,handHeight=0;
   for(let i=0;i<data.length;i+=10){
     const x=data[i]-packet.x,y=data[i+1]-packet.y,z=data[i+2]-packet.z;
@@ -119,6 +160,9 @@ console.log('Live explorer roster, disconnect, scale, orientation, walk, run, ju
   assert.equal(tags.visibleCount,1);
   assert.equal(visible()[0].textContent,'Reef 7');
   assert.ok(visible()[0].bitmap&&textInk.length>10);
+  render(0,state,{roam:null,yaw:0,pitch:.75,sy:4});
+  assert.equal(children.size,0,'board mode removes all nameplates');
+  frame(guest);
   assert.ok(lastHead[1]>.176&&lastHead[1]<.19,'visibility tested at head');
   const [baseX,baseY]=xy();
   frame(guest);

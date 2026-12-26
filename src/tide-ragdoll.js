@@ -1,6 +1,6 @@
 // Verlet integration and position-based constraints for the Explore rig.
-// Positions are in island world units. A hit changes this visual pose only,
-// leaving the player's transmitted location and control state untouched.
+// Positions are in island world units. The camera moves the collision footprint. Both
+// clients integrate the limbs relative to that same moving frame.
 const tideRagdoll = (() => {
   const rigs=new Map(), dt=1/144;
   const names=['pelvis','chest','head'];
@@ -110,14 +110,37 @@ const tideRagdoll = (() => {
     a[0]+=x*u;a[1]+=y*u;a[2]+=z*u;
     b[0]-=x*v;b[1]-=y*v;b[2]-=z*v;
   }
-  function step(rig,anchor){
+  function step(rig,anchor,drive,shift){
+    const air=drive?.air;
+    const effort=drive?hypot(drive.x,drive.z):0;
+    const age=rig.time-rig.start;
+    const kick=Math.sin(age*15);
+    // Carry momentum through touchdown, with the head and limbs trailing
+    // the pelvis. Opposing forces twist the spine without propelling it.
+    if(shift)for(const {p,last,name,r} of rig.points){
+      // Do not translate a hanging limb through a wall when the footprint
+      // moves. Leave that joint behind and let the bone constraints pull.
+      const blocked=contactFloor(p[0]+shift[0],p[2]+shift[2])+r>p[1]+.014;
+      for(let i=0;i<3;i++){
+        if(i!==1&&blocked)continue;
+        p[i]+=shift[i];last[i]+=shift[i];
+      }
+      if(!effort)continue;
+      const side=name.endsWith('L')?-1:name.endsWith('R')?1:0;
+      const limb=/^(hand|wrist|foot|ankle)/.test(name);
+      const pull=limb?side*kick*5:name==='head'||name==='chest'?2.5:-.65;
+      p[0]+=drive.x*pull*dt*dt;
+      p[2]+=drive.z*pull*dt*dt;
+      if(limb)p[1]+=effort*(2.7+side*kick*5)*dt*dt;
+    }
     for(const {p,last} of rig.points){
       for(let i=0;i<3;i++){
         const velocity=(p[i]-last[i])*.994;
         last[i]=p[i];
         p[i]+=velocity;
       }
-      p[1]-=3.6*dt*dt;
+      // While airborne, the moving frame already integrates gravity.
+      p[1]-=(air ? .68 : 3.6)*dt*dt;
     }
     const pelvis=rig.joints.pelvis.p;
     const dx=pelvis[0]-anchor[0],dz=pelvis[2]-anchor[2],travel=hypot(dx,dz);
@@ -153,7 +176,7 @@ const tideRagdoll = (() => {
       if(p[1]>floor+.0001)continue;
       const incoming=max(0,last[1]-p[1]);
       p[1]=floor;
-      last[1]=floor-incoming*.09;
+      last[1]=floor-incoming*.24;
       last[0]+=(p[0]-last[0])*.52;
       last[2]+=(p[2]-last[2])*.52;
     }
@@ -161,13 +184,14 @@ const tideRagdoll = (() => {
 
   // fall is the interpolated network envelope. Without one, use the same
   // 1.25 s knockdown and .52 s stand-up interval as the local camera.
-  function solve(id,now,pose,event,fall){
+  function solve(id,now,pose,event,fall,drive){
     let rig=rigs.get(id);
     if(!Number.isFinite(now)||!pose||names.some(k=>pose[k]?.length!==3||!pose[k].every(Number.isFinite)))return pose;
     const controlled=Number.isFinite(fall);
     const fresh=event&&(!rig||event.id!==rig.event);
     if(fresh||(!rig&&controlled&&fall>0)){
       rig=launch(pose,now,event,fall);
+      rig.base=drive?.base;
       rigs.set(id,rig);
     }
     if(!rig||rig.done)return pose;
@@ -183,8 +207,11 @@ const tideRagdoll = (() => {
     // Fixed steps keep the same strike reproducible at different refresh
     // rates. Bound catch-up following a backgrounded tab.
     rig.time=max(rig.time,now-.5);
-    while(rig.time+dt<=now+1e-9){
-      step(rig,pose.pelvis);
+    const steps=Math.floor((now-rig.time+1e-9)/dt);
+    const shift=steps&&drive&&rig.base?drive.base.map((v,i)=>(v-rig.base[i])/steps):null;
+    if(steps&&drive)rig.base=drive.base;
+    for(let n=0;n<steps;n++){
+      step(rig,pose.pelvis,drive,shift);
       rig.time+=dt;
     }
     const recovery=rig.restoring?1-amount:0;

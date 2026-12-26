@@ -81,4 +81,22 @@ for(let frame=0;frame<72;frame++){
     assert(joint[1]<.25,'wall cannot launch the body vertically');
   }
 }
+// Same collision trajectory, different inputs. Steering must change the
+// actual articulated pose even with no additional footprint displacement.
+function toss(id,steer){
+  const frames=[];
+  for(let n=0;n<=144;n++){
+    const t=n/144,x=.2*Math.min(t/.4,1),y=Math.max(0,.73*t-1.8*t*t);
+    const goal=Object.fromEntries(Object.entries(target).map(([k,[a,b,c]])=>[k,[a+x,b+y,c]]));
+    const pose=solve(id,t,goal,n?null:hit,Math.min(1,t/.38),{base:[x,.1+y,0],air:y>0,x:0,z:steer});
+    assert(Object.values(pose).every(v=>v.every(Number.isFinite)&&v[1]>=.1));
+    frames.push(pose);
+  }
+  return frames;
+}
+const idle=toss('idle',0),steered=toss('steer',1);
+assert(idle[30].pelvis[1]>.19,'launch lifts pelvis');
+assert(idle[144].pelvis[0]>.17,'body follows displaced footprint');
+assert(dist(idle[44].handL,steered[44].handL)>.005,'steering twists limbs in flight');
+assert(dist(idle[138].footR,steered[138].footR)>.005,'grounded limbs respond to effort');
 console.log('Passed articulated falls, impact direction, constraints, terrain contact, recovery and peer isolation.');

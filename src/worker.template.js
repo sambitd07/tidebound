@@ -432,6 +432,20 @@ async function explorerExchange(db,a,id,others,now){
  }
 }
 
+function ensurePresence(db){
+ return db.prepare('CREATE TABLE IF NOT EXISTS tidebound_presence ('+
+  'participant TEXT NOT NULL,code TEXT NOT NULL,seq INTEGER NOT NULL,frames TEXT NOT NULL,'+
+  'PRIMARY KEY(participant,code)) WITHOUT ROWID').run();
+}
+
+// A passive viewer needs only poses. Probe the presence primary key once per
+// room seat during the ordinary refresh, without touching signaling mailboxes.
+const roomSeats=COLORS.map((_,i)=>"json_extract(r.data,'$.players["+i+"].id')").join(',');
+const roomWithPeers="SELECT r.revision,r.data,(SELECT json_group_array("+
+ "json_object('id',p.participant,'seq',p.seq,'frames',p.frames)) FROM tidebound_presence p "+
+ "WHERE p.code=r.code AND p.participant IN ("+roomSeats+") AND p.participant<>? "+
+ "AND p.seq>? AND p.frames!='[]') AS peers FROM tidebound_v2_rooms r WHERE r.code=?";
+
 async function presence(db,a,id,read){
  validatePresence(a);
  const room=await read(a.room);
@@ -463,9 +477,7 @@ async function presence(db,a,id,read){
   if(!/no such table: (?:main\.)?tidebound_presence\b/i.test(error.message))throw error;
   // Existing deployments and fresh local databases need no manual migration.
   if(!a.frames.length)return jsonResponse({peers:[]});
-  await db.prepare('CREATE TABLE IF NOT EXISTS tidebound_presence ('+
-   'participant TEXT NOT NULL,code TEXT NOT NULL,seq INTEGER NOT NULL,frames TEXT NOT NULL,'+
-   'PRIMARY KEY(participant,code)) WITHOUT ROWID').run();
+  await ensurePresence(db);
   return exchange();
  }
 }
@@ -497,26 +509,37 @@ async function gameRoute(req,env,url,path){
  try{
 
   const ensureRooms=()=>db.prepare('CREATE TABLE IF NOT EXISTS tidebound_v2_rooms (code TEXT PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)').run();
-  const read=async code=>{
-   const lookup=()=>db.prepare('SELECT revision,data FROM tidebound_v2_rooms WHERE code=?').bind(code).first();
+  const read=async (code,withPeers=false)=>{
+   const lookup=()=>withPeers
+    ? db.prepare(roomWithPeers).bind(id,Date.now()-5000,code).first()
+    : db.prepare('SELECT revision,data FROM tidebound_v2_rooms WHERE code=?').bind(code).first();
    try{return await lookup()}catch(e){
-    if(!/no such table: (?:main\.)?tidebound_v2_rooms\b/i.test(e.message))throw e;
-    await ensureRooms();
+    if(/no such table: (?:main\.)?tidebound_v2_rooms\b/i.test(e.message))await ensureRooms();
+    else if(!withPeers||!/no such table: (?:main\.)?tidebound_presence\b/i.test(e.message))throw e;
+    if(withPeers)await ensurePresence(db);
     return lookup();
    }
   };
   if(req.method==='GET'){
    const code=url.searchParams.get('room')||'';
    if(!/^[A-F0-9]{6}$/.test(code))return jsonResponse({error:'Invalid room code'},400);
-   const row=await read(code);
+   const withPeers=url.searchParams.get('presence')==='1';
+   const row=await read(code,withPeers);
    if(!row)return jsonResponse({error:'Room not found'},404);
    const s=upgradeRoom(JSON.parse(row.data));
    if(!player(s,id))return jsonResponse({error:'Join this room first'},403);
-   const tag='"v7-'+code+'-'+row.revision+'-'+id+'"';
+   const now=Date.now();
+   const peers=withPeers?JSON.parse(row.peers).filter(p=>now-p.seq<5000):[];
+   // Sequence plus seat distinguishes simultaneous updates and removals. Age
+   // ticks alone do not force clients to download a full room every poll.
+   const poses=withPeers?'-p'+peers.map(p=>s.players.findIndex(q=>q.id===p.id)+'.'+p.seq).sort().join('_'):'';
+   const tag='"v7-'+code+'-'+row.revision+'-'+id+poses+'"';
    const headers={...baseHeaders,'Cache-Control':'private, no-cache',Vary:'Cookie',ETag:tag};
    const matches=(req.headers.get('If-None-Match')||'').split(',').map(x=>x.trim());
    if(matches.some(x=>x===tag||x==='W/'+tag||x==='*'))return new Response(null,{status:304,headers});
-   return new Response(JSON.stringify(view(s,id)),{headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
+   const state=view(s,id);
+   if(withPeers)state.peers=peers.map(p=>({id:p.id,seq:p.seq,age:Math.max(0,now-p.seq),frames:JSON.parse(p.frames)}));
+   return new Response(JSON.stringify(state),{headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
   }
   if(req.method!=='POST'||!req.headers.get('Content-Type')?.startsWith('application/json'))return jsonResponse({error:'Method not allowed'},405);
   if(Number(req.headers.get('Content-Length'))>98304)return jsonResponse({error:'Too large'},413);

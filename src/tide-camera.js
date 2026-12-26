@@ -248,10 +248,11 @@ window.TideCamera = (() => {
       window.TideCombat?.punch?.();
       combatChanged();
     }
-    let solverActive=false;
+    let solverActive=false, tiltTime;
     function resetSolver() {
       if (!solverActive) return;
       solverActive=false;
+      tiltTime=undefined;
       window.TidePlayers?.localRagdoll?.(null,performance.now()/1000);
     }
     function pose() {
@@ -270,7 +271,7 @@ window.TideCamera = (() => {
         verticalSpeed:body.lift,landing:body.landing,eye:[x+c*sway,height+normalHeight+bob,z+s*sway],
         punch,fall,hitX,hitZ,lookPitch:elevation,roll:0,ragdoll:null,
         tanHalfFov:Math.tan(fov),aspect:W/H,heading,pitch:elevation,
-        slide:body.slide,sliding:body.sliding,eyeHeight:normalHeight,
+        slide:body.slide,sliding:body.sliding,crouching:!body.sliding && body.slide>0 && body.grounded,eyeHeight:normalHeight,
         gait,sprint,stridePhase:phase,moveForward,moveRight
       };
       if (fall>0 && window.TidePlayers?.localRagdoll) {
@@ -291,6 +292,14 @@ window.TideCamera = (() => {
         const up=Math.max(.002,dy);
         p.pitch=clamp(elevation+.78*Math.atan2(back,Math.hypot(side,up)),-1.42,1.42);
         p.roll=clamp(.75*Math.atan2(side,up),-1.08,1.08);
+        // Keep the eyes on the head but damp rapid flips of the horizon.
+        const time=performance.now();
+        if(tiltTime!==undefined && cam.roam?.ragdoll){
+          const retain=Math.exp(-Math.max(0,time-tiltTime)/48);
+          p.roll+=(cam.roam.roll-p.roll)*retain;
+          p.pitch+=(cam.roam.pitch-p.pitch)*retain;
+        }
+        tiltTime=time;
       } else if (fall>0) {
         const reaction=reduceMotion?.matches?0:fall;
         p.pitch=elevation+(.18-elevation)*reaction;
@@ -383,7 +392,7 @@ window.TideCamera = (() => {
     function startSlide() {
       if (!body.grounded || body.sliding || body.slide>.05) return;
       const speed=Math.hypot(body.vx,body.vz);
-      if (speed<.065) return;
+      if (!(held.has('ShiftLeft')||held.has('ShiftRight')) || speed<=walkSpeed) return;
       body.sliding=true;
       body.slideAge=0;
       // Push off in the current travel direction. Turning the camera alone
@@ -399,7 +408,10 @@ window.TideCamera = (() => {
         if (!body.grounded || body.slideAge>=.76 || Math.hypot(body.vx,body.vz)<.045 ||
           !held.has('KeyC')) body.sliding=false;
       }
-      const advance=body.sliding ? dt/.16 : -dt/(body.grounded?.21:.15);
+      // The existing network posture blends from standing to crouching
+      // (.6 progress, .648 after easing) and finally to a heel-led slide.
+      const target=body.sliding?1:held.has('KeyC') && body.grounded && !fight.fall ? .6 : 0;
+      const advance=clamp(target-body.slideProgress,-dt/(body.grounded?.21:.15),dt/(body.sliding?.16:.27));
       const t=clamp(body.slideProgress+advance,0,1), blend=t*t*(3-2*t);
       // Stay tucked after releasing C until the head and shoulders fit.
       body.tucked=advance<0 && body.feet+stature(blend)>body.ceiling;
@@ -428,12 +440,14 @@ window.TideCamera = (() => {
       const code = keyCode(e);
       if (code==='Escape') exitRoam();
       else if (fight.fall>0) {
+        if (/^Key[WASD]$/.test(code)) held.add(code);
         if (!activeKeys.test(code) && !['KeyC','KeyF','Space'].includes(code)) return;
       } else if (code==='KeyF') {
         if (!e.repeat) punch();
       } else if (code==='KeyC') {
         if (!held.has(code) && !e.repeat) startSlide();
         held.add(code);
+        requestDraw();
       } else if (code==='Space' && !e.target?.closest?.('button,summary')) {
         if (!e.repeat && !held.has(code)) jump();
         held.add(code);
@@ -447,7 +461,18 @@ window.TideCamera = (() => {
     function walkTick(now) {
       const wasDown=fight.fall>0;
       fight=window.TideCombat?.local?.()??{};
-      if (!wasDown && fight.fall>0) clearInput();
+      const down=fight.fall>0;
+      if (!wasDown && down) {
+        // The normal swept footprint carries the whole skeleton. Preserve
+        // held steering keys and a little incoming momentum through impact.
+        awaitingPeers=false;
+        body.sliding=false;
+        body.gait=body.sprint=0;
+        body.vx=body.vx*.18+fight.hitX*.55;
+        body.vz=body.vz*.18+fight.hitZ*.55;
+        body.lift=Math.max(.73,body.lift*.65);
+        body.grounded=false;
+      }
       if (fight.active) requestDraw();
       const dt = previousTick===null ? 1/60 : clamp((now-previousTick)*.001,0,.075);
       previousTick = now;
@@ -461,7 +486,7 @@ window.TideCamera = (() => {
       }
       if (forward || side) awaitingPeers=false;
       advanceSlide(dt);
-      if (!forward && !side && (!body.slide || body.tucked) && !body.sliding && !body.riding && !body.vx && !body.vz && !body.gait && !body.sprint &&
+      if (!down && !forward && !side && (!body.slide || body.tucked) && !body.sliding && !body.riding && !body.vx && !body.vz && !body.gait && !body.sprint &&
           body.grounded && !body.landing && Math.abs(body.height-body.ground)<=.00004 &&
           Math.abs(body.vertical)<=.001) {
         if (!yaw && !pitch) previousTick=null;
@@ -469,7 +494,8 @@ window.TideCamera = (() => {
         return;
       }
       const sprint = held.has('ShiftLeft') || held.has('ShiftRight');
-      const speed = (body.tucked ? (sprint ? .34 : walkSpeed*.8) : sprint ? runSpeed : walkSpeed)/Math.max(1,Math.hypot(forward,side));
+      const crouching=held.has('KeyC') && body.grounded && !body.sliding;
+      const speed = (crouching ? walkSpeed*.58 : body.tucked ? (sprint ? .34 : walkSpeed*.8) : sprint ? runSpeed : walkSpeed)/Math.max(1,Math.hypot(forward,side));
       const s=Math.sin(heading), c=Math.cos(heading);
       const people = nearbyPeople();
       const objects=typeof movingObstacles==='function' ? movingObstacles() : [];
@@ -486,7 +512,17 @@ window.TideCamera = (() => {
       const steps=Math.max(1,Math.ceil(dt*120-1e-7)), h=dt/steps;
       body.landing=Math.max(0,body.landing-dt/.17);
       const priorX=body.vx, priorZ=body.vz;
-      if (body.sliding) steerSlide(dt,goalX,goalZ);
+      if (down) {
+        const norm=Math.max(1,Math.hypot(forward,side));
+        body.moveForward=forward/norm;
+        body.moveRight=side/norm;
+        // Air control curves the flight. On ground the same effort becomes
+        // a short scoot, with enough friction to settle when released.
+        const drag=body.grounded?11:1.15, decay=Math.exp(-drag*dt);
+        const gain=(1-decay)*(body.grounded?.105:.62);
+        body.vx=priorX*decay+gain*(s*body.moveForward+c*body.moveRight);
+        body.vz=priorZ*decay+gain*(s*body.moveRight-c*body.moveForward);
+      } else if (body.sliding) steerSlide(dt,goalX,goalZ);
       else if (body.grounded) {
         body.vx=drive(priorX,goalX);
         body.vz=drive(priorZ,goalZ);
@@ -547,13 +583,13 @@ window.TideCamera = (() => {
       const actual=dt ? distance/dt : 0;
       const runFraction=clamp((actual-walkSpeed)/(runSpeed-walkSpeed),0,1);
       if (!body.grounded || actual<.01) body.sliding=false;
-      body.gait=ease(body.gait,body.grounded && !body.sliding?clamp(actual/walkSpeed,0,1):0,20);
-      body.sprint=ease(body.sprint,runFraction,11);
-      if (distance>1e-7) {
+      body.gait=ease(body.gait,!down && body.grounded && !body.sliding?clamp(actual/walkSpeed,0,1):0,20);
+      body.sprint=ease(body.sprint,down?0:runFraction,11);
+      if (!down && distance>1e-7) {
         body.moveForward=(s*mx-c*mz)/distance;
         body.moveRight=(c*mx+s*mz)/distance;
         if (body.grounded) body.phase=(body.phase+distance*2*Math.PI/(.172+.308*runFraction))%(2*Math.PI);
-      } else if (!body.gait) body.moveForward=body.moveRight=0;
+      } else if (!down && !body.gait) body.moveForward=body.moveRight=0;
       if (!body.grounded) {
         body.height=body.feet;
         body.vertical=0;
@@ -567,7 +603,7 @@ window.TideCamera = (() => {
         body.vertical=(body.vertical-omega*impulse*dt)*decay;
       }
       pose();
-      if (forward || side || body.sliding || (body.slide && !body.tucked) || body.riding || body.gait || body.sprint || body.vx || body.vz ||
+      if (forward || side || body.sliding || (body.slide && !body.tucked && !(crouching && body.slideProgress===.6)) || body.riding || body.gait || body.sprint || body.vx || body.vz ||
           !body.grounded || body.landing || Math.abs(body.height-body.ground)>.00004 ||
           Math.abs(body.vertical)>.001) requestDraw();
       else if (!yaw && !pitch) previousTick=null;
@@ -583,7 +619,10 @@ window.TideCamera = (() => {
       Object.assign(p,next);
     }
     listen(window,'keydown',roamKey,{capture:true});
-    listen(window,'keyup',e=>held.delete(keyCode(e)),{capture:true});
+    listen(window,'keyup',e=>{
+      const code=keyCode(e);
+      if (held.delete(code) && code==='KeyC' && cam.roam) requestDraw();
+    },{capture:true});
     listen(doc,'focusin',e=>{
       if (cam.roam && e.target!==board) clearInput();
     });
@@ -633,7 +672,7 @@ window.TideCamera = (() => {
     }
     function redraw(now) {
       frame = 0;
-      if (cam.roam) walkTick(now);
+      if (cam.roam) {walkTick(now);window.TideExploreAudio?.step(cam.roam)}
       if (tween) {
         const t = clamp((now-tween.start)/240,0,1);
         const eased = t*t*(3-2*t);

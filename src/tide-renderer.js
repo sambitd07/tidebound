@@ -217,7 +217,7 @@ fn present(color:vec3f,ndc:vec2f,time:f32)->vec4f{
  if(inData.actor!=0u){
   // A soft sky fill on fabric and skin preserves player colors at night.
   rgb+=albedo*cam.ambient.rgb*(.095+.18*(1.-cam.sun.w));
- }else if(cam.walk.w>.5&&!water&&p.y<.32){
+ }else if(cam.walkers[0].w>0.&&!water&&p.y<.32){
   rgb*=actorShade(p);
  }
  if(cam.carry.w>0.&&inData.actor!=3u){
@@ -333,30 +333,111 @@ function building(x,z,color,level){
   material=oldMaterial;
 }
 
+// A shared vertex gets one approach per road. Each owner's approaches
+// meet at tangent arcs, leaving other players' end caps separate.
+const joinInset=.14;
+function roadJunction(v,arms,color){
+ const center=y=>[v.x,y,v.y];
+ const layers=[[.073,.09,.158,'#503a2e'],[.074,.158,.191,color]];
+ arms.sort((a,b)=>a-b);
+ for(let i=0;i<arms.length;i++){
+  const a=arms[i],b=arms[(i+1)%arms.length];
+  const turn=(b-a+tau)%tau-Math.PI;
+  const radius=-joinInset/Math.tan(turn/2);
+  const c=Math.cos(a),s=Math.sin(a);
+  const x=v.x+c*joinInset-s*radius,z=v.y+s*joinInset+c*radius;
+  // The arc centre is the intersection of the two approach normals.
+  // Each strip shares that centre, so its width stays constant.
+  const arc=(u,w,y)=>[x-Math.sin(a+turn*u)*(w-radius),y,z+Math.cos(a+turn*u)*(w-radius)];
+  for(const [r,,hi,paint] of layers){
+   tri(center(hi),arc(0,-r,hi),arc(0,r,hi),paint)
+  }
+  for(let j=0;j<6;j++){
+   const u=j/6,t=(j+1)/6;
+   for(const [r,lo,hi,paint] of layers){
+    const p=arc(u,r,hi),q=arc(t,r,hi);
+    tri(center(hi),p,q,paint);
+    quad(arc(u,r,lo),arc(t,r,lo),q,p,paint,.78)
+   }
+   const inner=.057,outer=.075;
+   for(const r of [inner,outer]){
+    quad(arc(u,r,.19),arc(t,r,.19),arc(t,r,.205),arc(u,r,.205),color,.8)
+   }
+   quad(arc(u,inner,.205),arc(t,inner,.205),arc(t,outer,.205),arc(u,outer,.205),color)
+  }
+ }
+}
+function roadNetwork(board,color,animate,now){
+ const nodes=new Map(),routes=[];
+ function end(index,other,id,placed){
+  let node=nodes.get(index);
+  if(!node){
+   node={v:board.vertices[index],site:state.sites[index],groups:new Map()};
+   nodes.set(index,node)
+  }
+  let group=node.groups.get(id);
+  if(!group){
+   group={arms:[],born:placed};
+   node.groups.set(id,group)
+  }
+  group.born=Math.min(group.born,placed);
+  group.arms.push(Math.atan2(other.y-node.v.y,other.x-node.v.x));
+  return group
+ }
+ bridges.length=0;
+ for(const [i,id] of Object.entries(state.trails)){
+  const {a,b}=board.edges[i],p=board.vertices[a],q=board.vertices[b];
+  const placed=animate&&previousState.trails[i]!==id?now:0;
+  routes.push({p,q,id,placed,start:end(a,q,id,placed),finish:end(b,p,id,placed)});
+  const dx=q.x-p.x,dz=q.y-p.y;
+  bridges.push([p.x,p.y,dx,dz,1/(dx*dx+dz*dz)])
+ }
+ for(const {v,site,groups} of nodes.values()){
+  for(const [id,g] of groups){
+   g.join=!site&&g.arms.length>1;
+   // Hide the cap under a building, or leave two owners a visible gap.
+   g.cut=site ? .225 : g.join ? joinInset : groups.size>1 ? .085 : 0;
+   if(g.join){
+    born=g.born;
+    roadJunction(v,g.arms,color(id))
+   }
+  }
+ }
+ for(const {p,q,id,placed,start,finish} of routes){
+  born=placed;
+  road(p,q,color(id),start,finish)
+ }
+}
+
 // Painted timber causeway, aligned with any board edge.
-function road(a,b,color){
+function road(a,b,color,start,finish){
   const dx=b.x-a.x,dz=b.y-a.y,len=Math.hypot(dx,dz);
   if(!len)return;
   const pt=(u,w,y)=>[a.x+dx*u-dz*w/len,y,a.y+dz*u+dx*w/len];
-  function beam(start,end,left,right,bottom,top,paint,brightness=1){
-    const loop=[[start,left],[end,left],[end,right],[start,right]];
+  const from=start.cut/len,to=1-finish.cut/len;
+  function beam(a,b,left,right,bottom,top,paint,brightness=1){
+    const loop=[[a,left],[b,left],[b,right],[a,right]];
     const lo=loop.map(([u,w])=>pt(u,w,bottom)),hi=loop.map(([u,w])=>pt(u,w,top));
     for(let i=0;i<4;i++){
       const j=(i+1)%4,light=[.68,.8,.85,.61][i]*brightness;
+      if((i===1&&finish.join&&b===to)||(i===3&&start.join&&a===from))continue;
       tri(lo[i],lo[j],hi[j],paint,light);
       tri(lo[i],hi[j],hi[i],paint,light);
     }
     tri(hi[0],hi[1],hi[2],paint,brightness);
     tri(hi[2],hi[3],hi[0],paint,brightness);
   }
-  beam(0,1,-.073,.073,.09,.158,'#503a2e');
-  for(let i=0;i<7;i++){
-    beam(i/7+.004,(i+1)/7-.004,-.074,.074,.158,.191,color,i%2?.92:1);
+  beam(from,to,-.073,.073,.09,.158,'#503a2e');
+  const count=Math.max(1,Math.round((to-from)*len*7)),span=(to-from)/count;
+  for(let i=0;i<count;i++){
+    const lo=i===0&&start.join?from:from+i*span+.004;
+    const hi=i===count-1&&finish.join?to:from+(i+1)*span-.004;
+    beam(lo,hi,-.074,.074,.158,.191,color,i%2?.92:1);
   }
   for(const side of [-1,1]){
     const w=.066*side;
-    beam(.02,.98,w-.009,w+.009,.19,.205,color);
-    for(const t of [.12,.88]){
+    beam(from+(start.join?0:.02),to-(finish.join?0:.02),w-.009,w+.009,.19,.205,color);
+    for(const t of [from+.12,to-.12]){
       const [x,,z]=pt(t,w,0);
       prism(x,z,.022,.123,.094,'#694838',5,.018);
       prism(x,z,.019,.217,.011,'#f6d28a',5,.016);
@@ -729,19 +810,27 @@ function tideTagOccluded(origin,target){
  return blocked(pieces,pieceBatches)||blocked(landscape,batches)
 }
 function samplePlayers(time){
- if(!cam.roam){
-  if(playerMesh)window.TidePlayerTags?.clear();
-  playerMesh=bodyMesh=null;
-  return
- }
  const clock=calm.matches?0:time;
  playerMesh=tidePlayerMesh(clock,state,cam);
- bodyMesh=tideBodyMesh(clock,state,cam);
+ bodyMesh=cam.roam?tideBodyMesh(clock,state,cam):null;
  cameraData.fill(0,actorStart,carryStart);
- const [x,,z]=cam.roam.eye;
- cameraData.set([x,walkSurface(x,z),z,.0185],actorStart);
- const feet=tidePlayerShadows();
- for(let i=0;i<Math.min(6,feet.length);i++)cameraData.set(feet[i],actorStart+4*(i+1))
+ let index=actorStart;
+ if(cam.roam){
+  const [x,,z]=cam.roam.eye;
+  cameraData.set([x,walkSurface(x,z),z,.0185],index);
+  index+=4
+ }
+ // Keep the shadow array contiguous when there is no local body. A remote
+ // jumper's collision point stays at the feet, but its shadow follows the sun.
+ for(const foot of tidePlayerShadows()){
+  if(index>=carryStart)break;
+  const jump=foot.jumpHeight||0;
+  const slope=jump/Math.max(.35,cam.sun[1]);
+  cameraData[index++]=foot[0]-cam.sun[0]*slope;
+  cameraData[index++]=foot[1]-jump;
+  cameraData[index++]=foot[2]-cam.sun[2]*slope;
+  cameraData[index++]=foot[3]+jump*.11
+ }
 }
 let fireBuffer,fireMesh,ground,sceneSeconds=0;
 function groundHeight(x,z){
@@ -994,14 +1083,7 @@ function rebuildScene(board){
  if(t&&!robberDrag)robber(t.x+.30,t.y);
  flight=[0,0];
  const roadsStart=verts.length;
- bridges.length=0;
- for(const [i,id] of Object.entries(state.trails)){
-  born=animate&&previousState.trails[i]!==id?now:0;
-  const e=board.edges[i],a=board.vertices[e.a],b=board.vertices[e.b];
-  road(a,b,color(id));
-  const dx=b.x-a.x,dz=b.y-a.y;
-  bridges.push([a.x,a.y,dx,dz,1/(dx*dx+dz*dz)])
- }
+ roadNetwork(board,color,animate,now);
  const roadsEnd=verts.length;
  cameraData.fill(0,48,actorStart);
  let lightIndex=48;
@@ -1322,6 +1404,31 @@ function paintGPU(time){
  glassMode(railGlass?.(encoder,target)===true);
  device.queue.submit([encoder.finish()])
 }
+// The strategy view stores orthographic depth. Invert the camera only
+// inside the small footprint of each player to avoid painting over roofs.
+function boardActorShadeFlat(pixels,depth,w,h){
+ const cs=Math.cos(cam.yaw),sn=Math.sin(cam.yaw);
+ const pitch=Math.sin(cam.pitch),tilt=Math.cos(cam.pitch);
+ const sx=2*cam.sx/w,sy=2*cam.sy/h;
+ for(let i=actorStart;i<carryStart&&cameraData[i+3]>0;i+=4){
+  const x=cameraData[i],y=cameraData[i+1],z=cameraData[i+2],r=1.5*cameraData[i+3];
+  const [u,v]=project(x,z,y);
+  const cx=u*w/100-.5,cy=v*h/100-.5;
+  const footDepth=(cs*z-sn*x)*tilt+y*pitch;
+  const left=Math.max(0,Math.floor(cx-r/sx)),right=Math.min(w,Math.ceil(cx+r/sx));
+  const top=Math.max(0,Math.floor(cy-r/sy)),bottom=Math.min(h,Math.ceil(cy+r/sy));
+  for(let row=top;row<bottom;row++){
+   const dy=(row-cy)*sy;
+   for(let col=left;col<right;col++){
+    const k=row*w+col,d=depth[k]-footDepth;
+    if(Math.abs(pitch*d-tilt*dy)>.035)continue;
+    const dx=(col-cx)*sx,dz=tilt*d+pitch*dy;
+    const coverage=1-(dx*dx+dz*dz)/(r*r);
+    if(coverage>0)pixels[k]=0x25190e|((coverage*111)<<24)
+   }
+  }
+ }
+}
 // Shade the ground under the walkers using the cached inverse depth.
 // The world-space test keeps shadows off intervening trees and buildings.
 function actorShadeFlat(pixels,depth,w,h){
@@ -1385,8 +1492,7 @@ function paintFlat(time){
  c.drawImage(fallbackLayer,0,0);
  tideLightFlat(c,w,h,sceneSeconds,cam);
  if(heldMesh||rollMesh||fireMesh?.length||playerMesh?.length||bodyMesh?.length){
-  // Keep terrain pixels and depth cached while the dice move. Only the
-  // small dice mesh needs scan-converting, using the scene depth as a mask.
+  // Reuse cached world pixels and depth for moving explorers, dice and fire.
   if(!rollLayer||rollLayer.width!==w||rollLayer.height!==h){
    rollLayer=document.createElement('canvas');rollLayer.width=w;rollLayer.height=h;
    rollPixels=c.createImageData(w,h);rollDepth=new Float32Array(w*h)
@@ -1410,6 +1516,7 @@ function paintFlat(time){
   const pixels=new Uint32Array(rollPixels.data.buffer);
   pixels.fill(0);
   if(cam.roam)actorShadeFlat(pixels,rollDepth,w,h);
+  else if(playerMesh?.length)boardActorShadeFlat(pixels,rollDepth,w,h);
   if(rollMesh)raster(rollMesh,rollDepth,w,h,pixels,time);
   if(fireMesh?.length)raster(fireMesh,rollDepth,w,h,pixels,time);
   if(playerMesh?.length)raster(playerMesh,rollDepth,w,h,pixels,time);
@@ -1483,7 +1590,7 @@ function nextFrame(stamp){
  const rolling=rollMesh||TideDice.active?.();
  // Canvas keeps the world at 10 Hz, but can composite a walking peer
  // over that cached depth layer at 30 Hz without rerasterizing the island.
- const movingPeer=!pipeline&&cam.roam&&window.TidePlayerTags?.moving;
+ const movingPeer=!pipeline&&(cam.roam?window.TidePlayerTags?.moving:tidePlayerMesh.moving);
  const rate=rolling?(pipeline?60:30):stamp<animatedUntil*1000?60:pipeline?(cam.roam?60:30):movingPeer?30:10;
  // Keep fractional frame time on high-refresh displays. At 144 Hz a
  // fixed three-tick wait would deliver 48 FPS and spuriously lower detail.

@@ -86,6 +86,12 @@ async function test(){
   // Non-trickle SDP can exceed both the ordinary API limit and 32 KiB in a batch.
   const batch=[bid,cid,did].map((to,i)=>({...offer,to,sdp:'v=0\r\ns='+i+'x'.repeat(15000)}));
   await post(a,batch);
+  const board=await request('/api?room='+room+'&presence=1',{headers:{Cookie:b}});
+  const passive=await board.json();
+  assert.equal(passive.peers.length,3);
+  assert.equal(passive.signals,undefined);
+  assert.ok(!JSON.stringify(passive).includes(offer.key),'GET must not return private session descriptions');
+  for(const peer of passive.peers)assert.deepEqual(Object.keys(peer).sort(),['age','frames','id','seq']);
   assert.deepEqual(await inbox(a),[]);
   for(const [i,cookie] of [b,c,d].entries())assert.deepEqual(await inbox(cookie),[incoming(batch[i])]);
   const answer={...offer,to:aid,type:'answer',sdp:'v=0\r\ns=answer\r\n'};
