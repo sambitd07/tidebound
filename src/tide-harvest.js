@@ -179,8 +179,8 @@ window.TideHarvest = (() => {
   }
 
   function roll(old,s) {
-    if(!old || old.code!==s.code || !s.dice || (old.dice&&old.round===s.round&&old.turn===s.turn)) return;
-    const key=[s.code,s.round,s.turn].join('/');
+    if(!old || old.code!==s.code || !s.dice || (old.dice&&old.round===s.round&&(old.primary??old.turn)===(s.primary??s.turn))) return;
+    const key=[s.code,s.round,s.primary??s.turn].join('/');
     if(key===last)return;
     clear();
     last=key;

@@ -3,7 +3,7 @@ struct Camera {
  bounds:vec4f, eye:vec4f, dieA:vec4f, dieB:vec4f,
  sun:vec4f, ambient:vec4f, direct:vec4f, weather:vec4f,
  walk:vec4f, right:vec4f, up:vec4f, forward:vec4f,
- lights:array<vec4f,32>, walkers:array<vec4f,7>, carry:vec4f, sails:array<vec4f,9>
+ lights:array<vec4f,54>, walkers:array<vec4f,7>, carry:vec4f, sails:array<vec4f,11>
 }
 @group(0) @binding(0) var<uniform> cam:Camera;
 @group(0) @binding(1) var relief:texture_2d<f32>;
@@ -74,9 +74,11 @@ fn noise2(q:vec2f)->f32{
  let a=floor(q);let b=fract(q);let f=b*b*(vec2f(3.)-2.*b);
  return mix(mix(hash2(a),hash2(a+vec2f(1.,0.)),f.x),mix(hash2(a+vec2f(0.,1.)),hash2(a+vec2f(1.)),f.x),f.y);
 }
+const reliefScale=512./12.;
 fn sampleRelief(q:vec2f)->vec2f{
- if(max(abs(q.x),abs(q.y))>=6.){return vec2f(-.3,1.5);}
- let uv=clamp((q/12.+vec2f(.5))*512.,vec2f(0.),vec2f(511.));
+ let size=vec2f(textureDimensions(relief));
+ let uv=q*reliefScale+.5*size;
+ if(any(uv<vec2f(0.))||any(uv>=size)){return vec2f(-.3,1.5);}
  return textureLoad(relief,vec2i(uv),0).rg*vec2f(2.,1.5)-vec2f(.3,0.);
 }
 // Trace toward the key light in an orthographic height field. The visibility
@@ -210,7 +212,7 @@ fn present(color:vec3f,ndc:vec2f,time:f32)->vec4f{
  let f=f0+(vec3f(1.)-f0)*pow(1.-vh,5.);
  let spec=distribution*f/(4.*(nv*(1.-k)+k)*(nl*(1.-k)+k));
  var visibility=1.;
- if(nl>0.&&length(p.xz)<5.9){visibility=.12+.88*shadow(p+n*.026,l);}
+ if(nl>0.&&length(p.xz)<f32(textureDimensions(relief).x)*.5/reliefScale-.1){visibility=.12+.88*shadow(p+n*.026,l);}
  let diffuse=(vec3f(1.)-f)*(1.-metal)*albedo;
  var rgb=(radiance+albedo*fill)*cam.ambient.rgb+visibility*sun*nl*(diffuse+spec*2.6)*cam.direct.rgb*vec3f(1.16,1.03,.84);
  if(die){rgb=max(rgb,albedo*.52);}
@@ -240,7 +242,12 @@ fn present(color:vec3f,ndc:vec2f,time:f32)->vec4f{
 const tau=Math.PI*2,bound=(n,a,b)=>Math.min(b,Math.max(a,n));
 let verts=[],material=.73,born=0,flight=[0,0];
 const calm=matchMedia('(prefers-reduced-motion: reduce)');
-const stride=10,atlasSize=512,sea=-.21;
+const stride=10,sea=-.21;
+// Expand the grid with the island, preserving the physical texel size used
+// by the walk solver, coast distances, Canvas and WebGPU.
+const reliefStep=12/512;
+let atlasSize=512,atlasRadius=6;
+function reliefCell(value){return Math.floor((value+atlasRadius)/reliefStep)}
 function randomStream(key){
  let seed=2166136261;
  for(const c of key)seed=Math.imul(seed^c.charCodeAt(0),16777619);
@@ -560,7 +567,8 @@ function bakeShadows(mesh,heights){
   const z=(mesh[i+2]+mesh[i+12]+mesh[i+22])/3;
   let visibility=1;
   for(let d=.045;d<.78;d*=1.42){
-   const u=Math.floor((x-.63*d+6)*atlasSize/12),v=Math.floor((z-.42*d+6)*atlasSize/12);
+   const u=reliefCell(x-.63*d),v=reliefCell(z-.42*d);
+   if(u<0||v<0||u>=atlasSize||v>=atlasSize)break;
    const gap=y+d-heights[u+v*atlasSize];
    visibility=Math.min(visibility,.72+gap/(.04+d*.2));
    if(visibility<=0)break
@@ -594,7 +602,7 @@ function boundsFor(mesh){
 function raster(mesh,depth,width,height,pixels,time,shading,solidsOnly=false){
  const atlas=!pixels;
  const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw),h=Math.sin(cam.pitch),v=Math.cos(cam.pitch);
- const kx=atlas?width/12:width/(2*cam.sx), ky=atlas?height/12:height/(2*cam.sy);
+ const kx=atlas?1/reliefStep:width/(2*cam.sx), ky=atlas?1/reliefStep:height/(2*cam.sy);
  const ox=width/2+(atlas?0:kx*cam.panX)-.5,oy=height/2-(atlas?0:ky*cam.panY)-.5;
  const p=new Float64Array(9),roam=!atlas&&cam.roam;
  const near=mesh===bodyMesh ? .002 : .0045,focal=roam?height/(2*roam.tanHalfFov):0;
@@ -738,17 +746,17 @@ function makeAtlas(ground){
 
 let staticKey='',sceneKey='',previousState=null;
 let staticShade,pieceShade,landscape,pieces,atlas,field,animatedUntil=0;
-let device,context,pipeline,uniform,bindings,depthImage,reliefImage;
+let device,context,pipeline,uniform,bindings,depthImage,reliefImage,skyEntries;
 let terrainBuffer,pieceBuffer,frameRequest=0,lastPaint=0;
 let aaPipeline,aaBindings,aaImage;
 const touchDisplay=matchMedia('(pointer: coarse)');
 let fallbackLayer,fallbackDepth,fallbackPixels,fallbackDirty=true;
 const stageTime=()=>performance.now()/1000;
 const worldStart=stageTime();
-const actorStart=48+4*32;
+const actorStart=48+4*54;
 const carryStart=actorStart+4*7;
 const sailStart=carryStart+4;
-const cameraData=new Float32Array(sailStart+4*9);
+const cameraData=new Float32Array(sailStart+4*11);
 cam.sails=cameraData.subarray(sailStart);
 let playerMesh,bodyMesh,playerBuffer,bodyBuffer;
 const bridges=[];
@@ -834,8 +842,8 @@ function samplePlayers(time){
 }
 let fireBuffer,fireMesh,ground,sceneSeconds=0;
 function groundHeight(x,z){
- if(!ground||Math.abs(x)>=6||Math.abs(z)>=6)return sea;
- const u=Math.floor((x+6)*atlasSize/12),v=Math.floor((z+6)*atlasSize/12);
+ if(!ground||Math.abs(x)>=atlasRadius||Math.abs(z)>=atlasRadius)return sea;
+ const u=reliefCell(x),v=reliefCell(z);
  return Math.max(sea,ground[v*atlasSize+u])
 }
 // The drag is a local preview. Board queries and authoritative move
@@ -910,7 +918,7 @@ function sampleWorld(time){
  sampleRobber(time);
  cam.sails.set(tideSailUniforms(sceneSeconds,state,cam));
  sailingMask=0;
- for(let id=0;id<9;id++)if(cam.sails[id*4+3])sailingMask|=1<<id
+ for(let id=0;id<cam.sails.length/4;id++)if(cam.sails[id*4+3])sailingMask|=1<<id
 }
 let diceBuffer,rollMesh=null,rollBodies=[],rollLayer,rollDepth,rollPixels;
 const maskedTokens=new Set();
@@ -930,8 +938,8 @@ function recordCanopy(cell,low,top){
  }
 }
 function overheadAt(x,z){
- if(Math.abs(x)>=6||Math.abs(z)>=6)return null;
- const u=Math.floor((x+6)*atlasSize/12),v=Math.floor((z+6)*atlasSize/12);
+ if(Math.abs(x)>=atlasRadius||Math.abs(z)>=atlasRadius)return null;
+ const u=reliefCell(x),v=reliefCell(z);
  return canopies.get(v*atlasSize+u)??null
 }
 // Rasterize solid scenery independently from the visual relief. Stamping
@@ -940,8 +948,8 @@ function addSolids(grid,mesh){
  raster(mesh,grid,atlasSize,atlasSize,null,0,null,true);
  for(let i=0;i<mesh.length;i+=stride){
   if(mesh[i+7]===-10||mesh[i+7]===-1||mesh[i+7]===-12||mesh[i+7]<=-26||mesh[i+6]<0)continue;
-  const u=Math.floor((mesh[i]+6)*atlasSize/12);
-  const v=Math.floor((mesh[i+2]+6)*atlasSize/12);
+  const u=reliefCell(mesh[i]);
+  const v=reliefCell(mesh[i+2]);
   if(u<0||v<0||u>=atlasSize||v>=atlasSize)continue;
   const k=v*atlasSize+u;
   if(mesh[i+7]===-11)recordCanopy(k,mesh[i+1],mesh[i+1]);
@@ -950,9 +958,9 @@ function addSolids(grid,mesh){
 }
 function buildMotionHull(mesh){
  const heights=new Float32Array(atlasSize*atlasSize).fill(sea);
- const step=12/atlasSize;
+ const step=reliefStep;
  function mark(x,y,z){
-  const u=Math.floor((x+6)/step),v=Math.floor((z+6)/step),k=v*atlasSize+u;
+  const u=reliefCell(x),v=reliefCell(z),k=v*atlasSize+u;
   heights[k]=Math.max(heights[k],y)
  }
  for(let i=0;i<mesh.length;i+=stride){
@@ -967,7 +975,7 @@ function buildMotionHull(mesh){
    const c=Math.cos(v),s=Math.sin(v),n=Math.ceil(4*radius/step);
    for(let j=-n;j<=n;j++){
     const d=radius*j/n;
-    const ax=Math.floor((x+(d-u)*c+6)/step),az=Math.floor((z+(d-u)*s+6)/step);
+    const ax=reliefCell(x+(d-u)*c),az=reliefCell(z+(d-u)*s);
     const extent=Math.sqrt(Math.max(0,radius*radius-d*d));
     recordCanopy(az*atlasSize+ax,.315-extent,.315+extent)
    }
@@ -982,8 +990,8 @@ function buildMotionHull(mesh){
  return heights
 }
 function collisionHeight(x,z){
- if(!propHeights||Math.abs(x)>=6||Math.abs(z)>=6)return sea;
- const u=Math.floor((x+6)*atlasSize/12),v=Math.floor((z+6)*atlasSize/12);
+ if(!propHeights||Math.abs(x)>=atlasRadius||Math.abs(z)>=atlasRadius)return sea;
+ const u=reliefCell(x),v=reliefCell(z);
  const k=v*atlasSize+u;
  return Math.max(sweptHeights[k],propHeights[k])
 }
@@ -1016,8 +1024,8 @@ function movingObstacles(){
  return movingDice
 }
 function terrainHeight(x,z){
- if(!field||Math.abs(x)>=6||Math.abs(z)>=6)return sea;
- const u=Math.floor((x+6)*atlasSize/12),v=Math.floor((z+6)*atlasSize/12);
+ if(!field||Math.abs(x)>=atlasRadius||Math.abs(z)>=atlasRadius)return sea;
+ const u=reliefCell(x),v=reliefCell(z);
  return Math.max(sea,field[2*(v*atlasSize+u)]/127.5-.3)
 }
 function maskDiceOverlays(){
@@ -1049,7 +1057,10 @@ function rebuildScene(board){
  const changes=JSON.stringify([!!robberDrag,state.trails,state.sites,state.robber,state.players.map(p=>[p.id,p.color])]);
  if(key===staticKey&&changes===sceneKey)return;
  if(key!==staticKey){
-  if(state.code!==previousState?.code)cam.reset(false);
+  const size=board.tiles.length>19?640:512;
+  if(state.code!==previousState?.code||size!==atlasSize)cam.reset(false);
+  atlasSize=size;
+  atlasRadius=atlasSize*reliefStep/2;
   verts=[];sculptIsland(board);
   atlas=makeAtlas(new Float32Array(verts));ground=atlas.heights.slice();
   const propsStart=verts.length;
@@ -1108,7 +1119,7 @@ function rebuildScene(board){
   field[2*i+1]=atlas.dist[i]
  }
  sceneKey=changes;previousState=state;
- cam.worldChanged?.(atlasSize);
+ cam.worldChanged?.(atlasSize,atlasRadius);
  pieceBuffer?.destroy();pieceBuffer=null;
  fallbackDirty=true
 }
@@ -1297,7 +1308,7 @@ function prepareFoliage(){
  verts=saved;
  foliageBuffer=uploadMesh(plants);
  addSolids(sweptHeights,plants);
- cam.worldChanged?.(atlasSize)
+ cam.worldChanged?.(atlasSize,atlasRadius)
 }
 function drawRoamLandscape(pass,roam){
  const {eye,right,up,forward}=roam;
@@ -1332,10 +1343,20 @@ function drawRoamLandscape(pass,roam){
   if(n)pass.draw(n,1,patch[4],4)
  }
 }
+function bindRelief(){
+ reliefImage?.destroy();
+ reliefImage=device.createTexture({size:[atlasSize,atlasSize],format:'rg8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+ const bind=program=>device.createBindGroup({layout:program.getBindGroupLayout(0),entries:[
+  {binding:0,resource:{buffer:uniform}},{binding:1,resource:reliefImage.createView()},...skyEntries
+ ]});
+ bindings=bind(pipeline);
+ if(aaPipeline)aaBindings=bind(aaPipeline)
+}
 function paintGPU(time){
  if(!terrainBuffer)terrainBuffer=uploadMesh(landscape);
  if(!pieceBuffer){
   pieceBuffer=uploadMesh(pieces);
+  if(reliefImage?.width!==atlasSize)bindRelief();
   device.queue.writeTexture({texture:reliefImage},field,{bytesPerRow:atlasSize*2},[atlasSize,atlasSize])
  }
  sampleWorld(time);
@@ -1488,7 +1509,7 @@ function paintFlat(time){
   fallbackLayer.getContext('2d').putImageData(fallbackPixels,0,0);
   fallbackDirty=time<animatedUntil&&!calm.matches
  }
- tideWaterFlat(c,w,h,sceneSeconds,cam,field);
+ tideWaterFlat(c,w,h,sceneSeconds,cam,field,atlasRadius);
  c.drawImage(fallbackLayer,0,0);
  tideLightFlat(c,w,h,sceneSeconds,cam);
  if(heldMesh||rollMesh||fireMesh?.length||playerMesh?.length||bodyMesh?.length){
@@ -1693,13 +1714,7 @@ async function initGPU(){
   }catch{aaPipeline=null}
  }
  uniform=device.createBuffer({size:cameraData.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
- reliefImage=device.createTexture({size:[atlasSize,atlasSize],format:'rg8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
- const skyEntries=typeof tideNoiseEntries==='function'?tideNoiseEntries(device):[];
- const bind=program=>device.createBindGroup({layout:program.getBindGroupLayout(0),entries:[
-  {binding:0,resource:{buffer:uniform}},{binding:1,resource:reliefImage.createView()},...skyEntries
- ]});
- bindings=bind(ready);
- if(aaPipeline)aaBindings=bind(aaPipeline);
+ skyEntries=typeof tideNoiseEntries==='function'?tideNoiseEntries(device):[];
  try{railGlass=await createRailGlass(format)}
  catch(error){console.warn('Using CSS sidebar material',error)}
  pipeline=ready;

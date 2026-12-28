@@ -176,6 +176,44 @@ const scene=new Function('assert','crypto','window','$','matchMedia',engine+
  }
  rollBodies=[];rollMesh=null;
  assert.equal(movingObstacles().length,0);
- console.log('Passed step and slide clearance, trees, mushrooms, wheat, buildings, robber, road junctions and moving dice.',{rocks,steps,fields,tiny});
+ // Changing lobby size keeps the physical resolution, including outlying piers.
+ cam.exitRoam();
+ const classic=state;
+ const large=island(24,true);
+ state={...classic,board:large,robber:large.tiles.findIndex(t=>!t.number),trails:{},sites:{},
+   players:Array.from({length:6},(_,i)=>({id:String(i),color:'#ea4422'}))};
+ rebuildScene(state.board);
+ cam.resize(1200,800,state.board);
+ assert.equal(atlasSize,640);
+ assert.equal(piers.length,11);
+ assert.equal(atlasRadius*2/atlasSize,12/512);
+ assert(staticShade.every(Number.isFinite),'all expanded shadows in range');
+ for(const {x,y} of state.board.vertices){
+  assert(groundHeight(x,y)>-.18);
+  const image=cam.project(x,y);
+  assert(image.every(v=>v>0&&v<100),'all vertices visible');
+ }
+ for(const port of state.board.ports){
+  const {point}=portFrame(state.board,port);
+  for(let i=0;i<=60;i++){
+   const [x,,z]=point(0,0,.08+.01*i);
+   assert(cam.canStand(x,z),'walkable expanded pier at '+x+','+z);
+  }
+ }
+ const starts=[];
+ for(const seat of state.players){
+  seat.id='me';
+  const spawn=cam.roamSpawn([]);
+  assert(spawn&&cam.canStand(spawn.x,spawn.z));
+  assert(starts.every(p=>Math.hypot(p.x-spawn.x,p.z-spawn.z)>=.14),'distinct simultaneous spawns');
+  starts.push(spawn);
+  seat.id=String(starts.length-1);
+ }
+ state=classic;
+ rebuildScene(state.board);
+ assert.equal(atlasSize,512);
+ assert.equal(piers.length,9);
+ assert.equal(atlasRadius,6);
+ console.log('Passed expanded piers, six spawns, size changes, step and slide clearance, trees, mushrooms, wheat, buildings, robber, road junctions and moving dice.',{rocks,steps,fields,tiny});
 `);
 scene(assert,crypto,window,id=>id==='board'?board:{clientWidth:0},()=>({matches:false}));

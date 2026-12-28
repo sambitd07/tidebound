@@ -39,8 +39,10 @@ The decoder accepts **52 bytes** or the older 40-byte prefix. Missing action fie
 | Path | Timing policy | Trade-off |
 | --- | --- | --- |
 | Direct | The playback buffer starts at 64 ms and adapts to variation in arrival intervals. | A small delay absorbs jitter. Horizontal extrapolation is capped at 45 ms for qualifying gaps. |
-| Relay | A direct stream goes stale after 950 ms without a frame. Active relay polling targets 160 ms initially and 300 ms after 10 seconds of sustained relay use. | Up to 10 samples travel together. Relay playback uses a 190 ms delay. |
+| Relay | A direct stream goes stale after 950 ms without a frame. Active relay polling targets 160 ms initially and slows after 10 seconds to 110 ms per seat, with a minimum interval of 300 ms. | Up to 10 samples travel together. Relay playback buffers an extra 30 ms beyond this interval. |
 | Board spectator | The viewer requests `presence=1` on its existing room GET. When only passive seats need relay snapshots, the explorer generally publishes every 1.6 seconds after discovery. | Lower request volume costs freshness. A movement suffix in the ETag allows a changed pose to arrive without incrementing the game revision. |
+
+Conditional requests from the game opt in with `X-Tide-Poll: compact`. When the room revision matches, D1 returns seat IDs instead of the saved room. The Worker checks membership and returns either a 304 or just the updated poses. A changed revision still sends a full private view. Signaling sends at most three descriptions per request, leaving extra peers queued for the next batch.
 
 The combat receiver checks a swing against its own position, direction, reach and obstacles. An explorer controls its own reported pose, so these checks are suitable for a cosmetic interaction. They do not establish competitive hit authority. The Worker remains responsible for inventory, scoring and turn order.
 

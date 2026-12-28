@@ -10,9 +10,9 @@ const tidePlayerMesh = (() => {
   const unit=.0005, shadows=[];
   // The viewer and the remote rigs share a 165-unit eye line. Positive
   // local Z points out through the chest.
-  // Three remote explorers at 1,206 triangles each. Stream consecutive frames
+  // Five remote explorers at 1,206 triangles each. Stream consecutive frames
   // into reusable storage rather than allocating a second mesh per tick.
-  const output=new Float32Array(6000*30);
+  const maxPeers=5,output=new Float32Array(maxPeers*2000*30);
   let cursor=0;
   function vertex(a,col,k){
     output[cursor++]=a[0];output[cursor++]=a[1];output[cursor++]=a[2];
@@ -330,7 +330,7 @@ const tidePlayerMesh = (() => {
     const heads=[];
     cursor=0;
     for(const [seat,player] of s.players.entries()){
-      if(player.id==='me'||shadows.length===3)continue;
+      if(player.id==='me'||shadows.length===maxPeers)continue;
       const p=peers.find(peer=>peer?.id===player.id);
       if(!p||![p.x,p.y,p.z].every(Number.isFinite))continue;
       const shadow=[p.x,p.y,p.z,57*unit*(board?board.scale:1)];

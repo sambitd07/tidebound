@@ -108,6 +108,13 @@ async function test(){
   assert.deepEqual(await post(b),{peers:[]});
   assert.deepEqual(await post(a,walk),{peers:[]});
   const first=now;
+  const compact=(cookie,tag)=>request('/api?room='+room+'&presence=1',{
+   headers:{Cookie:cookie,'If-None-Match':tag,'X-Tide-Poll':'compact'}});
+  const delta=await compact(b,quietTag);
+  assert.deepEqual(await delta.json(),{code:room,motionOnly:true,peers:[{id,frames:walk,seq:first,age:0}]});
+  assert.equal((await compact(b,delta.headers.get('ETag'))).status,304);
+  assert.equal((await compact(d,quietTag)).status,403);
+  assert.ok((await (await compact(a,quietTag)).json()).board);
   const count=reads;
   const moving=await watch(b,quietTag);
   assert.equal(reads,count+1,'Passive presence must use the existing room query');

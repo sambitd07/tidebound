@@ -1,7 +1,7 @@
 // The public portTrip record advances only on an accepted 2:1 or 3:1 trade.
 // Each port has its own slot. Repeated trades queue without teleporting a hull.
 const TideLife = (() => {
-  const trips=new Map(), uniforms=new Float32Array(36);
+  const trips=new Map(), uniforms=new Float32Array(11*4);
   let room, seq=0;
   function reset() {
     trips.clear();

@@ -309,6 +309,27 @@ async function mixedRoom(){
 }
 (async()=>{
  await passiveView();await mixedRoom();
+ const {advance,client}=simulation();
+ const ids=[...'abcdef'],players=ids.map(id=>{
+  const c=client(id);
+  c.state.players=ids.map(other=>({id:id===other?'me':other}));
+  c.enter();return c;
+ });
+ await advance(13000);
+ const count=()=>players.reduce((n,c)=>n+c.calls().length,0);
+ const baseline=count();
+ for(let i=0;i<600;i++){
+  players.forEach(c=>c.cam.roam.base[0]=i/1000);
+  await advance(100);
+ }
+ const calls=count()-baseline;
+ assert(calls>500&&calls<=552);
+ for(const c of players){
+  assert.equal(c.peers().length,5);
+  assert.ok(c.peers().every(p=>p.x>.56));
+ }
+ players.forEach(c=>c.exit());
+ console.log('Six moving clients without WebRTC:',calls,'relay requests in one steady minute.');
  await fastPath();await exchange();await interpolation();await lifecycle();await offlineExpiry();await briefMovement();await retry();
  console.log('Passed passive viewer interpolation, mixed room publishing, live movement batching, interpolation, idle heartbeat, exit, expiry, abort and retry.');
 })().catch(error=>{console.error(error);process.exitCode=1});

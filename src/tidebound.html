@@ -25,6 +25,17 @@ header{padding:8px clamp(12px,2vw,32px);min-height:56px;background:linear-gradie
 .lobby h2{font-size:clamp(38px,5vw,66px);margin:12px 0 18px;line-height:1.02}.lobby p{max-width:40ch;font-size:16px;line-height:1.6}
 .lobby .panel{padding:clamp(20px,3vw,38px);border-color:#856f4d}.lobby input{display:block;width:100%;margin:7px 0 14px;padding:12px}
 .lobby button{width:100%;padding:13px}.lobby label{font-weight:600}.divide{margin:20px 0;display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px}.divide:before,.divide:after{content:'';height:1px;background:var(--line);flex:1}
+.islandSize{display:flex;gap:8px;padding:0;margin:0 0 14px;border:none;min-width:0}
+.islandSize legend{font-weight:600;padding:0 0 7px}
+.islandSize label{position:relative;flex:1;cursor:pointer}
+.islandSize input{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;margin:0;cursor:pointer}
+.islandSize span{display:block;text-align:center;border:1px solid var(--line);border-radius:14px;background:var(--sea);padding:9px 2px}
+.islandSize small{display:block;font-weight:400}
+.islandSize input:hover+span{border-color:var(--muted)}
+.islandSize input:checked+span{background:#e3be7d18;border-color:var(--accent);color:var(--accent)}
+.islandSize input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+#sizeSwitch{width:100%;margin-top:10px}
+.pairRole{display:inline-block;font-weight:700;font-size:11px;border:1px solid currentColor;border-radius:8px;padding:0 5px;margin-right:6px}
 .chart{display:block;width:min(370px,100%);color:#d4b895;margin-bottom:16px}
 #victims:empty,.err:empty,#offers:empty,#cards:empty{display:none}.err{color:#ffd2c0;background:#4b2823;padding:9px 12px;border-radius:16px;overflow-wrap:anywhere}
 #gameError{position:fixed;z-index:15;bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;border:1px solid #c66b3d;box-shadow:0 6px 20px #12221988}
@@ -352,9 +363,14 @@ body.playing #roomLabel{margin-right:6px}
 <g class="sail"><path d="M111 96H213L198 110H130Z" fill="#606c38"/><path d="M163 18V96M167 22 203 86H167ZM157 34 119 86H157ZM162 17 187 21 162 26Z" fill="currentColor" fill-opacity=".21" stroke-width="1.5"/></g>
 <path d="M6 98 42 76 61 89 87 60 111 85M50 98 87 60 99 79M226 98 252 78 268 90 307 51 355 98M282 76 307 51 329 85M247 32q7-7 14 0 6-8 13-4M71 42q7-7 14 0 6-8 13-4" stroke-opacity=".72"/>
 </svg>
-<div class="kicker">Private island game · 2–4 players</div><h2>Play Tidebound</h2><p class="muted">Settle the coast, connect your towns and trade across the island. The first player to reach ten points on their turn wins.</p><div class="onlineCount" id="entryOnline" role="status" title="Signed-in sessions active across Tidebound in the last minute, including you" hidden></div>
+<div class="kicker">Private island game · 2–6 players</div><h2>Play Tidebound</h2><p class="muted">Settle the coast, connect your towns and trade across the island. The first player to reach ten points on their turn wins.</p><div class="onlineCount" id="entryOnline" role="status" title="Signed-in sessions active across Tidebound in the last minute, including you" hidden></div>
 </section>
-<section class="panel"><label for="name">Your nickname</label><input id="name" maxlength="24" placeholder="Nickname" autocomplete="nickname"><button id="create" class="primary">Create a room</button><div class="divide">or join a friend</div><label for="room">Room code</label><input id="room" maxlength="6" placeholder="Six characters" autocapitalize="characters" spellcheck="false"><button id="join">Join room</button><div class="err" id="entryError" role="alert"></div></section>
+<section class="panel"><label for="name">Your nickname</label><input id="name" maxlength="24" placeholder="Nickname" autocomplete="nickname">
+<fieldset class="islandSize"><legend>Island size</legend>
+<label><input type="radio" name="size" value="standard" checked><span>Standard<small>2–4 players</small></span></label>
+<label><input type="radio" name="size" value="expanded" id="expanded"><span>Expanded<small>5–6 players</small></span></label>
+</fieldset>
+<button id="create" class="primary">Create a room</button><div class="divide">or join a friend</div><label for="room">Room code</label><input id="room" maxlength="6" placeholder="Six characters" autocapitalize="characters" spellcheck="false"><button id="join">Join room</button><div class="err" id="entryError" role="alert"></div></section>
 </main>
 <main id="game" class="layout hidden">
 <div id="worldTools" role="group" aria-label="Island view">
@@ -398,7 +414,7 @@ body.playing #roomLabel{margin-right:6px}
 </section>
 <div id="railBody" role="region" tabindex="0" aria-label="Game details and actions">
 <section class="panel crew"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 6 0 0 1 14 0M16 5a3.5 3.5 0 0 1 0 6.7M17 14q5 1 5 6"/></svg><h2>Players</h2><span class="kicker" id="seats"></span></div><div class="onlineCount" id="roomOnline" role="status" title="Across all rooms and the start menu in the last minute, including you" hidden></div><div id="players"></div><button id="start" class="primary hidden" data-tip="Start when everyone has joined. New seats close after setup begins.">Start game</button></section>
-<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><div id="scores"></div></section>
+<section class="panel island"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><h2 id="islandLabel">Island</h2><button id="reroll" data-tip="Generate a different layout for everyone in this room.">New map</button></div><button id="sizeSwitch" hidden data-tip="Switch island size and generate a new map for the whole room."></button><div id="scores"></div></section>
 <section class="panel ledger"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><h2 id="turnLabel">This turn</h2><span class="kicker" id="turnPhase"></span></div><div id="transcript" class="feed" role="log" aria-live="polite"></div><div id="offers"></div><details id="lastTurn"><summary>Previous turn</summary><div class="feed" id="previousTurn"></div></details></section>
 <section class="panel hold"><div class="bar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 6H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10M14 8v6m-3-3h6"/></svg><h2>Cards &amp; bank</h2><div id="handCount" class="muted"></div></div><div id="cards"></div><div id="bank" class="muted"></div></section>
 <section class="panel log"><details style="margin:0"><summary>Game history</summary><div id="feed" class="feed"></div></details></section>
@@ -411,6 +427,8 @@ body.playing #roomLabel{margin-right:6px}
 <h3>Explore the island</h3><p>Press H or use the right arrow tab to collapse or reopen the sidebar. The left tab controls the build panel. Scroll the right panel to see player details and turn history. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
 <h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C to crouch, or press C while sprinting to slide. Keep holding C after the slide to stay crouched. Press Space to jump, even during a slide. Click or press F to punch. If punched, use WASD to steer in the air and wriggle on the ground until you get up. You keep your cards and points. Press Escape to return to the board. Live play continues while you explore.</p><p>Other explorers see your name and movement. Direct connections can share your network address with them. If a direct connection fails, movement goes through the game server.</p><p>The island cycles through day and night. Weather changes as you play.</p>
 <h3>Found your settlements</h3><p>Place a settlement and a connected road, then repeat in reverse player order. Your second settlement supplies one good from each neighboring productive tile.</p>
+<h3>Expanded island · 5–6 players</h3><p>The host can switch island size before the fifth player joins. New map shuffles the current size. On the expanded island, the game rolls for the starting player. Each turn has two parts.</p>
+<p><strong>P1</strong> rolls for production and may trade with players, the bank and ports. After P1 finishes, <strong>P2</strong> (three seats ahead) can trade only with the bank and ports. Both can build, buy cards and play one eligible development card during their part. P1 has the first chance to win. After P2 finishes, both markers move one seat forward.</p>
 <h3>Collect and trade</h3><p>Roll the dice. Matching tiles pay one good per settlement and two per city. A seven makes anyone holding over seven goods discard half, rounded down. Drag the robber to another tile or select its number. This blocks production there. Choose an eligible neighbor and draw one face-down resource card. Development cards stay protected.</p>
 <p>Offer trades to players or exchange goods with the bank. A settlement at a port unlocks its lower rate. Select a good in your hand to set the bank offer.</p>
 <h3>Expand your network</h3><p>Choose a building and select a legal location on the map. Settlements must be at least two edges apart. Upgrade a settlement into a city to free up a settlement piece. You may play one eligible development card each turn, including before rolling.</p>
@@ -626,7 +644,7 @@ function startPoll(){
 // Wait for the authoritative dice to land before opening a discard prompt.
 async function revealRoll(next){
  if(!state||state.code!==next.code||!next.dice)return;
- if(state.dice&&state.turn===next.turn&&state.round===next.round)return;
+ if(state.dice&&(state.primary??state.turn)===(next.primary??next.turn)&&state.round===next.round)return;
  if(cam.roam){cam.exitRoam();drawBoard(true)}
  const pending=TideDice.update(next);
  if(!pending)return;
@@ -729,7 +747,7 @@ async function refresh(){
  const backoff=()=>{delay=Math.min(state?.phase==='lobby'?10000:5000,delay*1.5)};
  try{
   const pulse=Date.now()>=nextPulse?(state?.phase==='lobby'||!state?'count':'touch'):null;
-  const headers=tag?{'If-None-Match':tag}:{};
+  const headers=tag?{'If-None-Match':tag,'X-Tide-Poll':'compact'}:{};
   if(pulse)headers['X-Tide-Online']=pulse;
   const r=await fetch('/catan/api?room='+encodeURIComponent(room)+(cam.roam?'':'&presence=1'),{
    cache:'no-store',signal:controller.signal,headers
@@ -754,8 +772,8 @@ async function refresh(){
   if(next&&next===tag){backoff();return}
   // Motion changes the presence suffix without changing the game revision.
   // Preserve active dialogs, selection and the island mesh on these updates.
-  if(!cam.roam&&Array.isArray(j.peers)&&tag&&next&&
-     next.replace(/-p[0-9._]*"$/,'"')===tag.replace(/-p[0-9._]*"$/,'"')){
+  if(j.motionOnly||(!cam.roam&&Array.isArray(j.peers)&&tag&&next&&
+     next.replace(/-p[0-9._]*"$/,'"')===tag.replace(/-p[0-9._]*"$/,'"'))){
    roomTags.set(room,next);
    delay=2500;
    TidePresence.board(j);
@@ -770,7 +788,8 @@ async function refresh(){
  }catch(e){if(current()){$('connection').hidden=false;backoff()}}
  finally{if(current()){pendingPoll=null;startPoll()}}
 }
-$('create').onclick=()=>send({type:'create',name:$('name').value});
+$('create').onclick=()=>send({type:'create',name:$('name').value,expanded:$('expanded').checked});
+$('sizeSwitch').onclick=()=>act('reroll',{expanded:!state.expanded});
 $('join').onclick=()=>send({type:'join',name:$('name').value,room:$('room').value.trim().toUpperCase()});
 $('room').onkeydown=e=>{if(e.key==='Enter')$('join').click()};
 $('name').onkeydown=e=>{if(e.key==='Enter')$($('room').value.trim()?'join':'create').click()};
@@ -876,15 +895,24 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!document.querySelector('dialog[open],#ti-panel:not([hidden])')&&!e.defaultPrevented)cancelBuild();
 });
 
-function showCrew(lobby){
+function showCrew(lobby,pairedTurn){
  clearTimeout(onlineTimer);displayOnline(onlineTotal);
- $('seats').textContent=lobby?state.players.length+' / 4':'Goal · 10 points';
+ $('seats').textContent=lobby?state.players.length+' / '+(state.expanded?6:4):'Goal · 10 points';
  $('players').replaceChildren(...state.players.map((x,i)=>{
   const row=node('div',null,'player'),dot=node('span',null,'dot');
   const active=state.phase==='finished'?state.winner===x.id:!lobby&&state.turn===i;
   dot.style.background=x.color;
   row.setAttribute('aria-current',String(active));
-  row.append(dot,node('span',x.name+(x.id==='me'?' (you)':''),active?'active':''));
+  const name=node('span',x.name+(x.id==='me'?' (you)':''),active?'active':'');
+  if(pairedTurn){
+   const role=i===state.primary?1:i===(state.primary+3)%state.players.length?2:0;
+   if(role){
+    const badge=node('span','P'+role,'pairRole');
+    badge.dataset.tip=role===1?'Player 1 rolls and trades first.':'Player 2 builds second and trades with the bank and ports only.';
+    name.prepend(badge);
+   }
+  }
+  row.append(dot,name);
   if(lobby){
    if(!i)row.append(node('strong','Host'));
   }else{
@@ -897,6 +925,7 @@ function showCrew(lobby){
  }));
 }
 function instructions(lobby,mine,host,status){
+ if(lobby&&state.expanded&&state.players.length<5)return 'Expanded games need 5 or 6 players. Share the room code to invite friends.';
  if(lobby)return host?'Share the room code with friends. Start when everyone has joined.':'Explore the island while you wait for the host.';
  if(state.phase==='finished')return status+' Return to Rooms to start a new game.';
  if(state.phase==='discard')return state.discard?'Choose '+state.discard+' goods to discard.':'Waiting for the other players to discard.';
@@ -910,6 +939,11 @@ function instructions(lobby,mine,host,status){
  if(state.phase==='roll')return 'Roll the dice to produce goods on matching tiles.';
  if(state.phase==='robber')return 'Drag the robber onto a new tile or choose its number. Escape cancels.';
  if(mode)return 'Choose a highlighted '+({trail:'road',camp:'settlement',haven:'city'})[mode]+' location.';
+ if(state.paired)return 'Build, play a card or trade with the bank and ports only.';
+ if(state.expanded){
+  const next=state.players[(state.primary+3)%state.players.length];
+  return 'Build, trade or play a card. Pass to '+next.name+' when ready.';
+ }
  return 'Build, trade, play a card or end your turn.';
 }
 function render(){
@@ -925,24 +959,33 @@ function render(){
  }
  $('entry').classList.add('hidden');$('game').classList.remove('hidden');$('game').dataset.phase=phase;
  $('roomLabel').textContent='Room '+state.code;$('copyRoom').classList.remove('hidden');$('leave').classList.remove('hidden');
- $('start').classList.toggle('hidden',!lobby||!host);$('start').disabled=players.length<2;
+ const pairedTurn=state.expanded&&!lobby&&!phase.startsWith('found')&&phase!=='finished';
+ const needsPlayers=players.length<(state.expanded?5:2);
+ $('start').classList.toggle('hidden',!lobby||!host);$('start').disabled=needsPlayers;
+ $('sizeSwitch').hidden=!lobby||!host||players.length>4;
+ $('sizeSwitch').textContent=state.expanded?'Switch to standard · 2–4':'Switch to expanded · 5–6';
  $('reroll').hidden=!lobby||!host;
- $('islandLabel').textContent='Island '+board.variant;
+ $('islandLabel').textContent=state.expanded?'Expanded':'Standard';
  const scores=$('scores'), mapKey=lobby?state.code+'-'+board.variant:'';
  if(scores.dataset.map!==mapKey){
   scores.innerHTML=lobby?TideInspector.scores(board):'';
   scores.dataset.map=mapKey;
  }
  TideInspector.update(state);
- showCrew(lobby);
- $('round').textContent=lobby?'Lobby':phase==='finished'?'Final standings':phase.startsWith('found')?'Settlement setup':'Round '+state.round;
- const status=lobby?(players.length<2?'Waiting for players':host?'Ready to start':'Waiting for host'):
+ showCrew(lobby,pairedTurn);
+ $('round').textContent=lobby?'Lobby':phase==='finished'?'Final standings':phase.startsWith('found')?'Settlement setup':'Round '+state.round+(pairedTurn?' · Player '+(state.paired?2:1):'');
+ const status=lobby?(needsPlayers?'Waiting for players':host?'Ready to start':'Waiting for host'):
   phase==='finished'?(state.winner==='me'?'You win!':players.find(x=>x.id===state.winner).name+' wins!'):
   mine?'Your turn':p.name+'’s turn';
  $('turnStatus').textContent=status;
  updateRoamStatus();
  $('roll').disabled=!(mine&&phase==='roll');
  $('end').disabled=!build;
+ $('end').textContent=pairedTurn&&!state.paired?'Pass to P2':'End turn';
+ $('end').dataset.tip=pairedTurn&&!state.paired?'Close offers and let Player 2 build and trade with the bank.':'Pass play to the next player. Open trade offers will close.';
+ $('roll').hidden=!!state.paired;
+ $('tradeBtn').textContent=state.paired?'Bank & ports':'Trade';
+ $('tradeBtn').dataset.tip=state.paired?'Exchange goods at your best port rate.':'Trade directly with a player or exchange goods at your best port rate.';
  $('end').classList.toggle('primary',build);
  $('roll').classList.toggle('primary',!build);
  $('charter').disabled=!build||!state.remaining||!state.hand.slice(2).every(n=>n>=1);

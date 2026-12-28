@@ -28,7 +28,7 @@ window.TideCamera = (() => {
     let heading, elevation, previousTick, locked = false, touchEntry = false, lockSerial = 0;
     const eyeHeight = .0825, walkSpeed = .17, runSpeed = .88;
     const body = {x:0,z:0,ground:0,height:0,vertical:0,phase:0};
-    // Match the rendered 12-unit height atlas. Cache the solid columns lazily:
+    // Match the rendered height atlas. Cache the solid columns lazily:
     // most moves revisit the same texels, even at sprint speed.
     const clearanceRadius=.034, stepHeight=.032;
     const stature=slide=>eyeHeight+.013-.0365*slide;
@@ -36,7 +36,7 @@ window.TideCamera = (() => {
     const footRing = Array.from({length:8},(_,i)=>[
       clearanceRadius*Math.cos(i*Math.PI/4),clearanceRadius*Math.sin(i*Math.PI/4)
     ]);
-    let resolution=512, cellSize=12/resolution, solids;
+    let resolution=512, halfSpan=6, cellSize=2*halfSpan/resolution, solids;
     function surface(x,z) {
       return typeof walkSurface==='function' ? walkSurface(x,z) : groundHeight(x,z);
     }
@@ -44,7 +44,7 @@ window.TideCamera = (() => {
       const index=j*resolution+i;
       let top=solids[index];
       if (!Number.isNaN(top)) return top;
-      const x=(i+.5)*cellSize-6, z=(j+.5)*cellSize-6;
+      const x=(i+.5)*cellSize-halfSpan, z=(j+.5)*cellSize-halfSpan;
       if (typeof collisionHeight==='function') {
         // Dedicated solid geometry excludes grass, grain and raised road decks.
         top=collisionHeight(x,z);
@@ -71,15 +71,15 @@ window.TideCamera = (() => {
       // Test each relief cell touching the player's disk, including thin posts
       // which can pass between the radial probes used for steep ground.
       const r=clearanceRadius, size=cellSize;
-      const left=Math.max(0,Math.floor((x+6-r)/size));
-      const right=Math.min(resolution-1,Math.floor((x+6+r)/size));
-      const first=Math.max(0,Math.floor((z+6-r)/size));
-      const last=Math.min(resolution-1,Math.floor((z+6+r)/size));
+      const left=Math.max(0,Math.floor((x+halfSpan-r)/size));
+      const right=Math.min(resolution-1,Math.floor((x+halfSpan+r)/size));
+      const first=Math.max(0,Math.floor((z+halfSpan-r)/size));
+      const last=Math.min(resolution-1,Math.floor((z+halfSpan+r)/size));
       let top=floor;
       for (let j=first;j<=last;j++) {
-        const dz=Math.max(0,Math.abs((j+.5)*size-6-z)-size*.5);
+        const dz=Math.max(0,Math.abs((j+.5)*size-halfSpan-z)-size*.5);
         for (let i=left;i<=right;i++) {
-          const dx=Math.max(0,Math.abs((i+.5)*size-6-x)-size*.5);
+          const dx=Math.max(0,Math.abs((i+.5)*size-halfSpan-x)-size*.5);
           if (dx*dx+dz*dz>r*r) continue;
           const obstacle=column(i,j);
           if (obstacle>limit) return -Infinity;
@@ -136,11 +136,12 @@ window.TideCamera = (() => {
       body.riding=riding;
       return floor;
     }
-    function worldChanged(size=512) {
+    function worldChanged(size=512,halfExtent=6) {
       roofs.clear();
-      if (size!==resolution) {
+      if (size!==resolution||halfExtent!==halfSpan) {
         resolution=size;
-        cellSize=12/size;
+        halfSpan=halfExtent;
+        cellSize=2*halfSpan/size;
         solids=null;
       } else solids?.fill(NaN);
       if (!cam.roam) return;

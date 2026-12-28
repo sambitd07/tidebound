@@ -23,7 +23,7 @@ const {createGame, addPlayer, action, view, goodSite} = new Function('crypto', r
     return a;
   },
 });
-let game;
+let game, seat = 'host';
 const calls = [];
 const errors = [];
 async function api(url, options = {}) {
@@ -35,14 +35,14 @@ async function api(url, options = {}) {
       if (a.type === 'presence') return Response.json({peers:[]});
       calls.push(a);
       if (a.type === 'create') {
-        game = createGame('ABC123');
+        game = createGame('ABC123', a.expanded);
         addPlayer(game, a.name, 'host');
       } else {
         assert.equal(a.room, game.code);
-        if (a.type !== 'join') action(game, 'host', a);
+        if (a.type !== 'join') action(game, seat, a);
       }
     } else assert(['/catan/api?room='+game.code,'/catan/api?room='+game.code+'&presence=1'].includes(url));
-    return Response.json(view(game, 'host'));
+    return Response.json(view(game, seat));
   } catch (error) {
     errors.push(error);
     return Response.json({error: error.message}, {status: 400});
@@ -364,8 +364,19 @@ async function test(saved) {
     assert(!get('ti-panel').hidden);
     await click(all('#ti-panel button')[0]);
     assert(get('ti-panel').hidden);
+    assert.equal(get('seats').textContent, '1 / 4');
+    const originalMap = game.board;
     await click('reroll', 'reroll');
-    assert.equal(game.board.variant, 2);
+    assert.notEqual(game.board.variant, originalMap.variant);
+    assert.notDeepEqual(game.board.tiles, originalMap.tiles);
+    await click('sizeSwitch', 'reroll');
+    assert(game.expanded);
+    assert.equal(all('.tb-token').length, 30);
+    assert.equal(all('.tb-port').length, 11);
+    await click('sizeSwitch', 'reroll');
+    assert(!game.expanded);
+    assert.equal(all('.tb-token').length, 19);
+    assert.equal(all('.tb-port').length, 9);
     assert.equal(+all('#scores .ti-balance b')[0].textContent,game.board.scores.overall);
     await click('leave');
     railMounted = false;
@@ -632,6 +643,67 @@ async function test(saved) {
       await save(imagePath.replace(/[.]png$/i,'')+'-detail.png');
       await settle();
     }
+    await click('leave');
+    railMounted = false;
+    await click('expanded');
+    await click('create','create');
+    assert(game.expanded);
+    const expandedMap = game.board;
+    await click('reroll','reroll');
+    assert.notEqual(game.board.variant, expandedMap.variant);
+    assert.equal(game.board.tiles.length,30);
+    assert.equal(all('.tb-token').length,30);
+    assert.equal(all('.tb-port').length,11);
+    for (const width of [360,960]) {
+      size.width = width;
+      size.height = width === 360 ? 370 : 640;
+      w.drawBoard(true);
+      assert(positions().flat().every(n => n > 0 && n < 100), 'expanded map fits the viewport');
+    }
+    for (let i=1;i<6;i++) {
+      addPlayer(game, 'Player '+i, 'guest'+i);
+      await w.refresh();
+      assert.equal(get('start').disabled,i<4);
+      assert.equal(get('sizeSwitch').hidden,i>=4);
+    }
+    assert.equal(get('seats').textContent,'6 / 6');
+    assert.equal(all('#players .player').length,6);
+    dice.push(5,5,...Array(10).fill(0));
+    await click('start','start');
+    assert.equal(game.turn,0);
+    assert.equal(all('.tb-camp').length, game.board.vertices.length);
+    for (let i=0;i<12;i++) {
+      const id = game.players[game.turn].id;
+      const at = game.board.vertices.findIndex((_,v)=>goodSite(game,v));
+      action(game,id,{type:'camp',at});
+      const edge = game.board.edges.findIndex(e => e.a===at || e.b===at);
+      action(game,id,{type:'trail',at:edge});
+    }
+    await w.refresh();
+    assert.equal(all('.pairRole').length,2);
+    assert.match(get('round').textContent,/Player 1/);
+    assert.equal(get('end').textContent,'Pass to P2');
+    dice.push(1,3);
+    await click('roll','roll');
+    const committedDie = all('.tb-cube')[0];
+    await click('end','end');
+    assert.equal(game.turn,3);
+    assert.equal(all('.tb-cube')[0],committedDie,'no second dice animation on paired handoff');
+    assert(get('tradeBtn').disabled);
+    seat = 'guest3';
+    game.players[3].hand = [5,0,0,0,0];
+    await w.refresh();
+    assert.match(get('round').textContent,/Player 2/);
+    assert(get('roll').hidden);
+    await click('tradeBtn');
+    assert(get('tradeDialog').open && get('offer').disabled);
+    assert(get('tradeDialog').querySelector('.td-tabs').hidden);
+    assert(get('partner').closest('section').hidden);
+    await click('market','market');
+    await click('end','end');
+    assert.equal(game.turn,1);
+    assert(!get('roll').hidden);
+    console.log('Passed expanded lobby, mobile layout, setup, paired handoff and bank trading.');
     console.log('Passed room creation, reroll, leave/rejoin, settlement setup, polling, dice, camera, mobile projection, inspection, trade, upgrade, turn history, discard, invalid and valid robber drops.');
   } finally {
     if (gpu) {

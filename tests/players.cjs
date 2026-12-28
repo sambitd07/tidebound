@@ -7,7 +7,7 @@ const calm={matches:false},window={};
 const {mesh,shadows}=new Function('window','walkSurface','rgb','calm',
   source+'\nreturn {mesh:tidePlayerMesh,shadows:tidePlayerShadows}')(window,floor,rgb,calm);
 const cam={roam:{eye:[0,.1825,0]}};
-const players=['#ed9c58','#56cabb','#c5a4ef','#ef7186'].map((color,i)=>({color,id:i?String(i):'me'}));
+const players=['#ed9c58','#56cabb','#c5a4ef','#ef7186','#89ca66','#f1e8da'].map((color,i)=>({color,id:i?String(i):'me'}));
 const state={players};
 const pose={id:'1',x:.5,y:.1,z:-.5,heading:0,pitch:0,gait:0,sprint:0,slide:0,
   jumpHeight:0,stridePhase:0,grounded:true,moveForward:1,moveRight:0};
@@ -55,10 +55,11 @@ assert.deepEqual(shadows(),[[.5,.1,-.5,.0285]]);
   assert.equal(mesh.moving,false);
   console.log('Board miniatures, marker-free zoom, flight and departure passed.');
 }
-peers=[3,2,1].map(i=>({...pose,x:i,id:String(i)}));
+peers=[5,4,3,2,1].map(i=>({...pose,x:i,id:String(i)}));
 const all=draw();
-assert.equal(all.length,3*initial.length);
-for(let n=0;n<3;n++){
+assert.equal(all.length,5*initial.length);
+assert.equal(shadows().length,5);
+for(let n=0;n<5;n++){
   const colors=new Set();
   for(let i=initial.length*n;i<initial.length*(n+1);i+=10){
     colors.add('#'+[3,4,5].map(k=>Math.round(all[i+k]*255).toString(16).padStart(2,'0')).join(''));

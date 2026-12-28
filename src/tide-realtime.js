@@ -183,6 +183,8 @@ window.TideRealtime=(()=>{
    for(const p of peers.values())if(current(p)&&p.signal&&now>=p.nextSignal){
     signals.push(p.signal);
     p.nextSignal=now+2500
+    // Limit each POST to three SDP messages. Remaining seats stay due.
+    if(signals.length===3)break;
    }
    return signals
   }

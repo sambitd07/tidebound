@@ -68,7 +68,7 @@ let far=0,prior,previousHeading=0;
 for(let step=0;step<420;step++){
   const t=step/60, sails=sample(t,first);
   const center=[sails[0],0,sails[1]];
-  assert(sails.length===36&&empty(sails.subarray(4)),'only the transacting port should sail');
+  assert(sails.length===44&&empty(sails.subarray(4)),'only the transacting port should sail');
   assert(center[0]>-.001,'ship must stay seaward of berth');
   assert(Number.isFinite(sails[2])&&Math.abs(sails[2]-previousHeading)<.08,'smooth heading');
   assert(!prior||distance(prior,center)<.03,'smooth ship travel');
@@ -104,6 +104,15 @@ life.trade(together,transfer(4,8));
 assert(sample(15,market)[35]>0,'second trade at same port leaves after return');
 life.reset();
 assert(empty(sample(16,market)),'reset cancels movement');
+// The 5-6 player board adds a wool port and a generic port.
+board.ports.push({a:0,b:1,kind:3},{a:0,b:1,kind:-1});
+const expansion=transfer(1,9),last=transfer(2,10);
+life.trade(base,expansion);
+life.trade(expansion,last);
+sample(16,last);
+const fleet=sample(18,last);
+assert(empty(fleet.subarray(0,36))&&fleet[36]>.1&&fleet[40]>.1,'expanded ports launch independently');
+life.reset();
 globalThis.matchMedia=()=>({matches:true});
 life.trade(base,first);
 assert(empty(sample(20,first)),'reduced motion');

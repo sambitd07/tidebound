@@ -11,7 +11,7 @@ function jsonResponse(data,status=200){return new Response(JSON.stringify(data),
 
 // Tidebound: server-authoritative original island trading game.
 const GOODS=['timber','clay','grain','wool','ore'];
-const COLORS=['#ed9c58','#56cabb','#c5a4ef','#ef7186'];
+const COLORS=['#ed9c58','#56cabb','#c5a4ef','#ef7186','#77bafa','#cbd967'];
 const COSTS={trail:[1,1,0,0,0],camp:[1,1,1,1,0],haven:[0,0,2,0,3],dev:[0,0,1,1,1]};
 const zero=()=>GOODS.map(()=>0);
 const random=n=>{const x=new Uint32Array(1);crypto.getRandomValues(x);return x[0]%n};
@@ -33,9 +33,10 @@ function boardScores(board,topology=boardTopology(board)){
  const score=penalty=>Math.max(0,Math.round(100-penalty));
  // Compare equally sized productive intersections, excluding coast and desert.
  const inland=corners.filter(c=>c.length===3&&c.every(i=>pip[i]));
- const variance=inland.reduce((n,c)=>n+(c.reduce((a,i)=>a+pip[i],0)-58/6)**2,0)/Math.max(1,inland.length);
+ const mean=tiles.length===30?88/28:58/18;
+ const variance=inland.reduce((n,c)=>n+(c.reduce((a,i)=>a+pip[i],0)-3*mean)**2,0)/Math.max(1,inland.length);
  const probability=score(4*variance);
- const resources=score(8*yieldByKind.reduce((n,y,i)=>n+Math.abs(y/counts[i]-58/18),0));
+ const resources=score(8*yieldByKind.reduce((n,y,i)=>n+Math.abs(y/counts[i]-mean),0));
  let repeated=0,similar=0,touching=0,hot=0;
  for(const [i,j] of pairs){
   if(tiles[i].number===tiles[j].number)repeated++;
@@ -43,37 +44,37 @@ function boardScores(board,topology=boardTopology(board)){
   if(pip[i]===5&&pip[j]===5)hot++;
   if(tiles[i].kind===tiles[j].kind)touching++;
  }
- const numbers=score(12*repeated+2*similar+20*hot);
- const clustering=score(5*touching);
+ // Express neighbor and harbor penalties per standard island so the two
+ // sizes can be judged on the same scale (42 neighbor pairs, 9 ports).
+ const numbers=score((12*repeated+2*similar+20*hot)*42/pairs.length);
+ const clustering=score(5*touching*42/pairs.length);
  // Discount a specialized port next to its own supply and bunches of generic ports.
  let advantage=0;
  ports.forEach((p,k)=>{
   if(p.kind===-1){if(ports[(k+1)%ports.length].kind===-1)advantage+=4;return}
   for(const i of new Set([...corners[p.a],...corners[p.b]]))if(tiles[i].kind===GOODS[p.kind])advantage+=3*pip[i];
  });
- const portScore=score(advantage);
+ const portScore=score(advantage*9/ports.length);
  const overall=Math.round((probability+resources+numbers+clustering+portScore)/5);
  return {probability,resources,numbers,clustering,ports:portScore,overall};
 }
-function balanceBoard(board){
+// Extension A–Y, Za–Zc. Row-major tile indices trace the counter-clockwise
+// rings from the northeast corner. Half a turn also fits this elongated board.
+const extensionSpiral=[2,1,0,3,7,12,18,23,27,28,29,26,22,17,11,6,
+ 5,4,8,13,19,24,25,21,16,10,9,14,20,15];
+const extensionTokens=[2,5,4,6,3,9,8,11,11,10,6,3,8,4,8,10,11,12,10,5,4,9,5,9,12,3,2,6];
+function balanceBoard(board,pick){
  const {tiles,ports}=board,topology=boardTopology(board);
  const adjacent=tiles.map(()=>new Set());
- for(const [i,j] of topology.pairs){adjacent[i].add(j);adjacent[j].add(i)}
- // Batch entropy for the bounded candidate search, separate from the deck and dice.
- const entropy=new Uint32Array(2048);
- let cursor=entropy.length;
+ if(!board.expanded)for(const [i,j] of topology.pairs){adjacent[i].add(j);adjacent[j].add(i)}
  function mix(a){
   for(let i=a.length-1;i>0;i--){
-   if(cursor===entropy.length){crypto.getRandomValues(entropy);cursor=0}
-   const j=entropy[cursor++]%(i+1);
+   const j=pick(i+1);
    [a[i],a[j]]=[a[j],a[i]];
   }
   return a;
  }
- let best;
- for(let trial=0;trial<24;trial++){
-  const kinds=mix([...GOODS,...GOODS,...GOODS,'timber','wool','grain','desert']);
-  tiles.forEach((t,i)=>{t.kind=kinds[i];t.number=null});
+ function standardTokens(kinds){
   const available=mix(tiles.map((_,i)=>i).filter(i=>kinds[i]!=='desert'));
   // Find four independent positions, backtracking if the first choices block the rest.
   function hotSites(start,chosen){
@@ -96,7 +97,26 @@ function balanceBoard(board){
    tiles[i].number=tiles[j].number=n;
   }
   tiles[rest[0]].number=2;tiles[rest[1]].number=12;
-  const portKinds=mix([-1,-1,-1,-1,0,1,2,3,4]);
+ }
+ const terrain=[...GOODS,...GOODS,...GOODS,'timber','wool','grain','desert'];
+ const harbors=[-1,-1,-1,-1,0,1,2,3,4];
+ if(board.expanded){
+  terrain.push(...GOODS,...GOODS,'desert');
+  harbors.push(-1,3);
+ }
+ let best;
+ for(let trial=0;trial<24;trial++){
+  const kinds=mix([...terrain]);
+  tiles.forEach((t,i)=>{t.kind=kinds[i];t.number=null});
+  if(board.expanded){
+   const rotate=pick(2);
+   let token=0;
+   for(const pos of extensionSpiral){
+    const tile=tiles[rotate?29-pos:pos];
+    if(tile.kind!=='desert')tile.number=extensionTokens[token++];
+   }
+  }else standardTokens(kinds);
+  const portKinds=mix([...harbors]);
   ports.forEach((p,i)=>p.kind=portKinds[i]);
   const scores=boardScores(board,topology);
   const quality=scores.overall+0.25*Math.min(...Object.values(scores));
@@ -107,23 +127,61 @@ function balanceBoard(board){
  board.scores=best.scores;
  return board;
 }
-function island(variant=1){
+const islandCount=1_000_000;
+function freshIsland(expanded=false,previousBoard){
+ const variant=1+random(islandCount);
+ if(!previousBoard||previousBoard.tiles.length!==(expanded?30:19))return island(variant,expanded);
+ // A reroll always changes the terrain, even if the random draw repeats.
+ for(let i=0;i<islandCount;i++){
+  const id=1+(variant-1+i)%islandCount;
+  if(id===previousBoard.variant)continue;
+  const board=island(id,expanded);
+  if(board.tiles.some((t,j)=>t.kind!==previousBoard.tiles[j].kind))return board;
+ }
+ throw new Error('No alternate island found');
+}
+function island(variant=1+random(islandCount),expanded=false){
+ // Mulberry32 makes each island number reproducible. Dice and cards use
+ // independent server randomness, never this public map seed.
+ let seed=variant;
+ function pick(n){
+  let t=seed=(seed+0x6d2b79f5)|0;
+  t=Math.imul(t^t>>>15,t|1);
+  t^=t+Math.imul(t^t>>>7,t|61);
+  return Math.floor(((t^t>>>14)>>>0)*n/4294967296);
+ }
  const tiles=[], vertices=[], edges=[], vmap=new Map(),emap=new Map();
- for(let r=-2;r<=2;r++)for(let q=-2;q<=2;q++){
-  if(Math.abs(q+r)>2)continue;
-  const x=Math.sqrt(3)*(q+r/2),y=1.5*r,ids=[];
+ const radius=expanded?3:2;
+ for(let r=-radius;r<=radius;r++)for(let q=0;q<radius+3-Math.abs(r);q++){
+  const x=Math.sqrt(3)*(q-(radius+2-Math.abs(r))/2),y=1.5*r,ids=[];
   for(let i=0;i<6;i++){let a=(60*i-30)*Math.PI/180,px=x+Math.cos(a),py=y+Math.sin(a),key=px.toFixed(4)+','+py.toFixed(4);key=key.replace(/-0\.0000/g,'0.0000');if(!vmap.has(key)){vmap.set(key,vertices.length);vertices.push({x:px,y:py})}ids.push(vmap.get(key))}
   for(let i=0;i<6;i++){let a=ids[i],b=ids[(i+1)%6],key=[a,b].sort((x,y)=>x-y).join(':');if(!emap.has(key)){emap.set(key,edges.length);edges.push({a,b})}}
   tiles.push({x,y,ids});
  }
-const coast=edges.filter(e=>tiles.filter(t=>t.ids.includes(e.a)&&t.ids.includes(e.b)).length===1);
-const angle=e=>Math.atan2(vertices[e.a].y+vertices[e.b].y,vertices[e.a].x+vertices[e.b].x);
-coast.sort((a,b)=>angle(a)-angle(b));
-const offset=random(coast.length);
-const ports=Array.from({length:9},(_,i)=>({...coast[(offset+Math.floor(i*coast.length/9))%coast.length]}));
-return balanceBoard({tiles,vertices,edges,ports,variant});
+ const coast=edges.filter(e=>tiles.filter(t=>t.ids.includes(e.a)&&t.ids.includes(e.b)).length===1);
+ const angle=e=>Math.atan2(vertices[e.a].y+vertices[e.b].y,vertices[e.a].x+vertices[e.b].x);
+ coast.sort((a,b)=>angle(a)-angle(b));
+ const offset=pick(coast.length),length=expanded?11:9;
+ const ports=Array.from({length},(_,i)=>({...coast[(offset+Math.floor(i*coast.length/length))%coast.length]}));
+ return balanceBoard({tiles,vertices,edges,ports,variant,expanded},pick);
 }
-function createGame(code){const board=island();return {code,board,robber:board.tiles.findIndex(t=>!t.number),deck:shuffle([...Array(14).fill("Knight"),...Array(5).fill("Point"),"Road Building","Road Building","Invention","Invention","Monopoly","Monopoly"]),players:[],phase:'lobby',turn:0,round:1,dice:null,production:[],portTrip:null,sites:{},trails:{},offers:[],feed:[],chat:[],transcript:[],previousTurn:[],winner:null,setup:0}}
+function developmentDeck(expanded){
+ const special=['Road Building','Invention','Monopoly'];
+ return shuffle([...Array(expanded?20:14).fill('Knight'),...Array(5).fill('Point'),
+  ...special,...special,...(expanded?special:[])]);
+}
+function initialRobber(board){
+ const deserts=board.tiles.flatMap((t,i)=>t.number?[]:[i]);
+ return deserts.length===1?deserts[0]:deserts[random(deserts.length)];
+}
+function createGame(code,expanded=false){
+ requireGame(typeof expanded==='boolean','Choose a board size');
+ const board=freshIsland(expanded);
+ return {code,expanded,board,robber:initialRobber(board),deck:developmentDeck(expanded),
+  players:[],phase:'lobby',turn:0,starter:0,primary:0,paired:false,round:1,dice:null,
+  production:[],portTrip:null,sites:{},trails:{},offers:[],feed:[],chat:[],transcript:[],
+  previousTurn:[],winner:null,setup:0};
+}
 class GameInputError extends Error {}
 function requireGame(ok,message){if(!ok)throw new GameInputError(message)}
 function addLog(s,msg){
@@ -180,6 +238,10 @@ function distributeProduction(s,roll){
 }
 function upgradeRoom(s){
  // Older rooms keep their exact layout, robber, dice and pieces.
+ s.expanded??=false;
+ s.starter??=0;
+ s.primary??=s.turn;
+ s.paired??=false;
  s.board.variant??=1;
  s.board.scores??=boardScores(s.board);
  s.transcript??=[];
@@ -190,13 +252,14 @@ function upgradeRoom(s){
  return s;
 }
 function player(s,id){return s.players.find(p=>p.id===id)}
-function addPlayer(s,name,id){requireGame(s.phase==='lobby','Game already started');requireGame(s.players.length<4,'Room is full');requireGame(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),'Nickname already taken');s.players.push({id,name,color:COLORS[s.players.length],hand:zero(),cards:[],fresh:[],army:0});addLog(s,name+' joined.')}
+function addPlayer(s,name,id){requireGame(s.phase==='lobby','Game already started');requireGame(s.players.length<(s.expanded?6:4),'Room is full');requireGame(!s.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),'Nickname already taken');s.players.push({id,name,color:COLORS[s.players.length],hand:zero(),cards:[],fresh:[],army:0});addLog(s,name+' joined.')}
 function neighbors(s,v){return s.board.edges.filter(e=>e.a===v||e.b===v).map(e=>e.a===v?e.b:e.a)}
 function points(s,id,hidden=true){
  const p=player(s,id);
  return Object.values(s.sites).filter(x=>x.owner===id).reduce((a,x)=>a+x.level,0)+2*Number(s.longest===id)+2*Number(s.largest===id)+(hidden?[...p.cards,...p.fresh].filter(c=>c==='Point').length:0)
 }
-function stock(s){return GOODS.map((_,i)=>19-s.players.reduce((n,p)=>n+p.hand[i],0))}
+function supplySize(s){return s.expanded?24:19}
+function stock(s){return GOODS.map((_,i)=>supplySize(s)-s.players.reduce((n,p)=>n+p.hand[i],0))}
 // Quote and settle through the same owned port. Break ties in board order.
 function marketRoute(s,id,good){
  let generic=-1;
@@ -208,8 +271,10 @@ function marketRoute(s,id,good){
  return {port:generic,rate:generic===-1?4:3};
 }
 function rate(s,id,i){return marketRoute(s,id,i).rate}
-function awards(s){
- for(const p of s.players){
+// Only road or settlement placement can change road lengths. Knights
+// change just the army award, so avoid a traversal on other actions.
+function awards(s,roads=true){
+ if(roads)for(const p of s.players){
  const edges=s.board.edges.filter((e,i)=>s.trails[i]===p.id);
  function walk(v,used){if(used.size&&s.sites[v]&&s.sites[v].owner!==p.id)return used.size;
  let best=used.size;for(const e of edges)if(!used.has(e)&&(e.a===v||e.b===v)){used.add(e);best=Math.max(best,walk(e.a===v?e.b:e.a,used));used.delete(e)}return best}
@@ -221,7 +286,7 @@ function awards(s){
 }
 function victims(s,id,at){return s.players.filter(p=>p.id!==id&&p.hand.some(Boolean)&&s.board.tiles[at].ids.some(v=>s.sites[v]?.owner===p.id))}
 function countPieces(s,id,level){return Object.values(s.sites).filter(x=>x.owner===id&&x.level===level).length}
-function checkVec(x){return Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=19)}
+function checkVec(s,x){return Array.isArray(x)&&x.length===5&&x.every(n=>Number.isInteger(n)&&n>=0&&n<=supplySize(s))}
 const total=x=>x.reduce((a,b)=>a+b,0);
 function canPay(p,c){return c.every((n,i)=>p.hand[i]>=n)}
 function pay(p,c){requireGame(canPay(p,c),'Not enough goods');c.forEach((n,i)=>p.hand[i]-=n)}
@@ -230,7 +295,34 @@ function linked(s,id,v){return s.sites[v]?.owner===id||(!s.sites[v]&&s.board.edg
 function goodSite(s,v){return !s.sites[v]&&neighbors(s,v).every(n=>!s.sites[n])}
 function current(s){return s.players[s.turn]}
 function checkWinner(s,p){if(points(s,p.id)>=10){s.winner=p.id;s.phase='finished';s.offers=[];addLog(s,p.name+' established a thriving island network!')}}
-function advance(s){let p=current(s);addLog(s,p.name+' ended the turn.');p.cards.push(...p.fresh);p.fresh=[];s.played=false;s.turn=(s.turn+1)%s.players.length;if(!s.turn)s.round++;s.dice=null;s.offers=[];s.phase='roll';beginTurn(s);checkWinner(s,current(s))}
+// Resolve the opening roll on the server. Only tied leaders roll again.
+function openingRoll(s){
+ let seats=s.players.map((_,i)=>i);
+ while(seats.length>1){
+  const totals=seats.map(()=>2+random(6)+random(6));
+  addLog(s,'Starting rolls: '+seats.map((i,k)=>s.players[i].name+' '+totals[k]).join(', ')+'.');
+  const best=Math.max(...totals);
+  seats=seats.filter((_,k)=>totals[k]===best);
+ }
+ return seats[0];
+}
+function advance(s){
+ const p=current(s),n=s.players.length;
+ addLog(s,p.name+(s.expanded?' finished their part of the turn.':' ended the turn.'));
+ p.cards.push(...p.fresh);p.fresh=[];s.played=false;s.offers=[];
+ // Both portions share a roll and a turn transcript. Only the active seat changes.
+ if(s.expanded&&!s.paired){
+  s.primary=s.turn;
+  s.turn=(s.primary+3)%n;s.paired=true;s.phase='build';
+  addLog(s,current(s).name+' may build, play a card and trade with the bank.');
+ }else{
+  s.turn=((s.paired?s.primary:s.turn)+1)%n;
+  s.primary=s.turn;s.paired=false;
+  if(s.turn===s.starter)s.round++;
+  s.dice=null;s.phase='roll';beginTurn(s);
+ }
+ checkWinner(s,current(s));
+}
 function action(s,id,a){
  const p=player(s,id);requireGame(p,'Join the room first');requireGame(a&&typeof a.type==='string','Invalid action');
  // Room conversation is independent of the turn, setup, dice and winner.
@@ -246,20 +338,30 @@ function action(s,id,a){
  }
  if(a.type==='reroll'){
   requireGame(s.phase==='lobby'&&s.players[0].id===id,'Only the host can change the board before play');
-  s.board=island((s.board.variant||1)+1);
-  s.robber=s.board.tiles.findIndex(t=>!t.number);
+  const expanded=a.expanded===undefined?s.expanded:a.expanded;
+  requireGame(typeof expanded==='boolean','Choose a board size');
+  requireGame(expanded||s.players.length<=4,'Too many players for a standard board');
+  if(expanded!==s.expanded)s.deck=developmentDeck(expanded);
+  s.expanded=expanded;
+  s.board=freshIsland(expanded,s.board);
+  s.robber=initialRobber(s.board);
   addLog(s,p.name+' selected board '+s.board.variant+'.');return
  }
- if(a.type==='start'){requireGame(s.phase==='lobby'&&s.players[0].id===id,'Only the host can start');requireGame(s.players.length>=2,'At least two players needed');s.phase='found';addLog(s,'Choose a founding camp.');return}
+ if(a.type==='start'){
+  requireGame(s.phase==='lobby'&&s.players[0].id===id,'Only the host can start');
+  requireGame(s.players.length>=(s.expanded?5:2),s.expanded?'At least five players needed':'At least two players needed');
+  s.turn=s.primary=s.starter=s.expanded?openingRoll(s):0;
+  s.phase='found';addLog(s,current(s).name+' chooses the first founding camp.');return
+ }
  if(a.type==='accept'||a.type==='decline'||a.type==='cancel'){
-  requireGame(s.phase==='build','Trading is closed');const o=s.offers.find(o=>o.id===a.offer);requireGame(o,'Offer no longer available');
+  requireGame(s.phase==='build'&&!s.paired,'Trading is closed');const o=s.offers.find(o=>o.id===a.offer);requireGame(o,'Offer no longer available');
   requireGame(a.type==='cancel'?o.from===id:o.to===id,'Not your offer');
   if(a.type==='accept'){const from=player(s,o.from);requireGame(canPay(from,o.give)&&canPay(p,o.want),'One player no longer has the offered goods');pay(from,o.give);pay(p,o.want);o.give.forEach((n,i)=>p.hand[i]+=n);o.want.forEach((n,i)=>from.hand[i]+=n);addLog(s,p.name+' traded with '+from.name+'.')}
   if(a.type!=='accept')addLog(s,p.name+(a.type==='cancel'?' withdrew':' declined')+' an offer.');
   s.offers=s.offers.filter(x=>x.id!==o.id);return
  }
  if(a.type==='discard'){
- const n=s.due?.[id];requireGame(s.phase==='discard'&&n&&checkVec(a.goods)&&total(a.goods)===n,'Select the required discard');pay(p,a.goods);delete s.due[id];addLog(s,p.name+' discarded '+n+' goods.');if(!Object.keys(s.due).length)s.phase='robber';return}
+ const n=s.due?.[id];requireGame(s.phase==='discard'&&n&&checkVec(s,a.goods)&&total(a.goods)===n,'Select the required discard');pay(p,a.goods);delete s.due[id];addLog(s,p.name+' discarded '+n+' goods.');if(!Object.keys(s.due).length)s.phase='robber';return}
  requireGame(current(s)?.id===id,'Wait for your turn');
  if(s.phase==='found'){
  requireGame(a.type==='camp'&&validIndex(a.at,s.board.vertices)&&goodSite(s,a.at),'Choose an open settlement site');
@@ -268,7 +370,12 @@ function action(s,id,a){
  if(s.phase==='foundTrail'){
  const e=s.board.edges[a.at];requireGame(a.type==='trail'&&validIndex(a.at,s.board.edges)&&!s.trails[a.at]&&[e.a,e.b].includes(s.setup),'Connect to your new settlement');
  s.trails[a.at]=id;s.phase='found';
- if(s.reverse){if(s.turn===0)s.phase='roll';else s.turn--}else if(s.turn===s.players.length-1)s.reverse=true;else s.turn++;
+ const n=s.players.length;
+ if(s.reverse){
+  if(s.turn===s.starter)s.phase='roll';
+  else s.turn=(s.turn+n-1)%n;
+ }else if((s.turn+1)%n===s.starter)s.reverse=true;
+ else s.turn=(s.turn+1)%n;
  addLog(s,p.name+' placed a starting trail.');
  if(s.phase==='roll')beginTurn(s);
  awards(s);return}
@@ -292,8 +399,10 @@ function action(s,id,a){
  if(a.card==='Knight'){p.army++;s.phase='robber'}
  if(a.card==='Road Building'){s.phase='free';s.free=2}
  if(a.card==='Monopoly'){requireGame(validIndex(a.good,GOODS),'Choose a resource');for(const q of s.players)if(q!==p){p.hand[a.good]+=q.hand[a.good];q.hand[a.good]=0}}
- if(a.card==='Invention'){requireGame(checkVec(a.goods)&&total(a.goods)<=2&&total(a.goods)>0&&a.goods.every((n,i)=>stock(s)[i]>=n),'Choose up to two available resources');a.goods.forEach((n,i)=>p.hand[i]+=n)}
- p.cards.splice(index,1);s.played=true;addLog(s,p.name+' played '+a.card);awards(s);checkWinner(s,p);return}
+ if(a.card==='Invention'){requireGame(checkVec(s,a.goods)&&total(a.goods)<=2&&total(a.goods)>0&&a.goods.every((n,i)=>stock(s)[i]>=n),'Choose up to two available resources');a.goods.forEach((n,i)=>p.hand[i]+=n)}
+ p.cards.splice(index,1);s.played=true;addLog(s,p.name+' played '+a.card);
+ if(a.card==='Knight')awards(s,false);
+ checkWinner(s,p);return}
  if(s.phase==='free'&&a.type==='skip'){s.phase=s.resume;addLog(s,p.name+' skipped the remaining free trails.');return}
  if(a.type==='roll'){
  requireGame(s.phase==='roll','Already rolled');s.dice=[1+random(6),1+random(6)];const n=total(s.dice);s.production=[];s.phase='build';
@@ -317,13 +426,15 @@ function action(s,id,a){
   if(route.port!==-1)s.portTrip={seq:(s.portTrip?.seq??0)+1,port:route.port,give:a.give,get:a.want,at:Date.now()};
  }
  else if(a.type==='offer'){
-  const to=player(s,a.to);const validVec=x=>checkVec(x)&&x.some(n=>n>0);
+  requireGame(!s.paired,'Player 2 may trade only with the bank');
+  const to=player(s,a.to);const validVec=x=>checkVec(s,x)&&x.some(n=>n>0);
   requireGame(to&&to.id!==id&&validVec(a.give)&&validVec(a.want)&&canPay(p,a.give)&&!a.give.some((n,i)=>n&&a.want[i]),'Invalid trade');requireGame(s.offers.length<12,'Too many offers');
   s.offers.push({id:crypto.randomUUID(),from:id,to:to.id,give:a.give,want:a.want});addLog(s,p.name+' offered a trade to '+to.name+'.')
  }else throw new GameInputError('Unknown action');
  const did={camp:'built a camp',haven:'upgraded a camp to a haven',trail:'built a trail',dev:'bought a development card',market:'traded at the market'};
  if(did[a.type])addLog(s,p.name+' '+did[a.type]+'.');
- awards(s);checkWinner(s,p);
+ if(a.type==='trail'||a.type==='camp')awards(s);
+ checkWinner(s,p);
 }
 function view(s,id){const p=player(s,id);const {deck,due,chat=[],...pub}=s;
  const messages=chat.map(m=>({id:m.id,from:m.from===id?'me':m.from,text:m.text}));
@@ -441,15 +552,19 @@ function ensurePresence(db){
 // A passive viewer needs only poses. Probe the presence primary key once per
 // room seat during the ordinary refresh, without touching signaling mailboxes.
 const roomSeats=COLORS.map((_,i)=>"json_extract(r.data,'$.players["+i+"].id')").join(',');
-const roomWithPeers="SELECT r.revision,r.data,(SELECT json_group_array("+
+// On a conditional poll, return only seat IDs from D1 when the revision
+// matches. Always check membership, even on 304 and motion-only responses.
+const seatList="json_array("+roomSeats+") AS seats";
+const pollColumns="SELECT r.revision,CASE WHEN r.revision<>? THEN r.data END AS data,"+seatList;
+const roomWithPeers=pollColumns+",(SELECT json_group_array("+
  "json_object('id',p.participant,'seq',p.seq,'frames',p.frames)) FROM tidebound_presence p "+
  "WHERE p.code=r.code AND p.participant IN ("+roomSeats+") AND p.participant<>? "+
  "AND p.seq>? AND p.frames!='[]') AS peers FROM tidebound_v2_rooms r WHERE r.code=?";
 
 async function presence(db,a,id,read){
  validatePresence(a);
- const room=await read(a.room);
- const members=room?JSON.parse(room.data).players.map(p=>p.id):[];
+ const room=await read(a.room,false,null,true);
+ const members=room?JSON.parse(room.seats).filter(Boolean):[];
  if(!members.includes(id))return jsonResponse({error:'Join this room first'},403);
  const others=members.filter(p=>p!==id);
  for(const signal of a.signals||[])requireGame(others.includes(signal.to),'Invalid signal target');
@@ -529,9 +644,13 @@ async function gameRoute(req,env,url,path){
  try{
 
   const ensureRooms=()=>db.prepare('CREATE TABLE IF NOT EXISTS tidebound_v2_rooms (code TEXT PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)').run();
-  const read=async (code,withPeers=false)=>{
-   const lookup=()=>withPeers
-    ? db.prepare(roomWithPeers).bind(id,Date.now()-5000,code).first()
+  const read=async (code,withPeers=false,revision=null,seatsOnly=false)=>{
+   const lookup=()=>seatsOnly
+    ? db.prepare("SELECT "+seatList+" FROM tidebound_v2_rooms r WHERE r.code=?").bind(code).first()
+    : withPeers
+    ? db.prepare(roomWithPeers).bind(revision??-1,id,Date.now()-5000,code).first()
+    : revision!==null
+    ? db.prepare(pollColumns+" FROM tidebound_v2_rooms r WHERE r.code=?").bind(revision,code).first()
     : db.prepare('SELECT revision,data FROM tidebound_v2_rooms WHERE code=?').bind(code).first();
    try{return await lookup()}catch(e){
     if(/no such table: (?:main\.)?tidebound_v2_rooms\b/i.test(e.message))await ensureRooms();
@@ -544,15 +663,19 @@ async function gameRoute(req,env,url,path){
    const code=url.searchParams.get('room')||'';
    if(!/^[A-F0-9]{6}$/.test(code))return jsonResponse({error:'Invalid room code'},400);
    const withPeers=url.searchParams.get('presence')==='1';
-   const row=await read(code,withPeers);
+   const conditional=req.headers.get('If-None-Match')||'';
+   const cached=req.headers.get('X-Tide-Poll')==='compact'&&conditional.match(/^"v7-([A-F0-9]{6})-([0-9]{1,12})-([a-f0-9]+)(?:-p[0-9._]*)?"$/);
+   const revision=cached&&cached[1]===code&&cached[3]===id?Number(cached[2]):null;
+   const row=await read(code,withPeers,revision);
    if(!row)return jsonResponse({error:'Room not found'},404);
-   const s=upgradeRoom(JSON.parse(row.data));
-   if(!player(s,id))return jsonResponse({error:'Join this room first'},403);
+   const s=row.data?upgradeRoom(JSON.parse(row.data)):null;
+   const seats=s?s.players.map(p=>p.id):JSON.parse(row.seats);
+   if(!seats.includes(id))return jsonResponse({error:'Join this room first'},403);
    const now=Date.now();
    const peers=withPeers?JSON.parse(row.peers).filter(p=>now-p.seq<5000):[];
    // Sequence plus seat distinguishes simultaneous updates and removals. Age
    // ticks alone do not force clients to download a full room every poll.
-   const poses=withPeers?'-p'+peers.map(p=>s.players.findIndex(q=>q.id===p.id)+'.'+p.seq).sort().join('_'):'';
+   const poses=withPeers?'-p'+peers.map(p=>seats.indexOf(p.id)+'.'+p.seq).sort().join('_'):'';
    const tag='"v7-'+code+'-'+row.revision+'-'+id+poses+'"';
    const headers={...baseHeaders,'Cache-Control':'private, no-cache',Vary:'Cookie',ETag:tag};
    // Refresh the lease on the existing authenticated poll, including 304s.
@@ -563,9 +686,9 @@ async function gameRoute(req,env,url,path){
      if(total!==undefined)headers['X-Tide-Online']=String(total);
     }catch{} // A missing count must never interrupt a turn.
    }
-   const matches=(req.headers.get('If-None-Match')||'').split(',').map(x=>x.trim());
+   const matches=conditional.split(',').map(x=>x.trim());
    if(matches.some(x=>x===tag||x==='W/'+tag||x==='*'))return new Response(null,{status:304,headers});
-   const state=view(s,id);
+   const state=s?view(s,id):{code,motionOnly:true};
    if(withPeers)state.peers=peers.map(p=>({id:p.id,seq:p.seq,age:Math.max(0,now-p.seq),frames:JSON.parse(p.frames)}));
    return new Response(JSON.stringify(state),{headers:{...headers,'Content-Type':'application/json; charset=utf-8'}});
   }
@@ -580,10 +703,10 @@ async function gameRoute(req,env,url,path){
   const name=typeof a.name==='string'?a.name.trim():'';
   if(a.type==='create'){requireGame(name.length>0&&name.length<=24,'Enter a nickname (1–24 characters)');
   await ensureRooms();
-  for(let i=0;i<5;i++){let code=hex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();let s=createGame(code);addPlayer(s,name,id);let r=await db.prepare('INSERT INTO tidebound_v2_rooms(code,revision,data) VALUES(?,1,?) ON CONFLICT(code) DO NOTHING').bind(code,JSON.stringify(s)).run();if(r.meta.changes===1)return jsonResponse(view(s,id))}throw new Error('Could not create room')}
+  for(let i=0;i<5;i++){let code=hex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();let s=createGame(code,a.expanded);addPlayer(s,name,id);let r=await db.prepare('INSERT INTO tidebound_v2_rooms(code,revision,data) VALUES(?,1,?) ON CONFLICT(code) DO NOTHING').bind(code,JSON.stringify(s)).run();if(r.meta.changes===1)return jsonResponse(view(s,id))}throw new Error('Could not create room')}
   requireGame(typeof a.room==='string'&&/^[A-F0-9]{6}$/.test(a.room),'Invalid room code');
   if(a.type==='presence')return await presence(db,a,id,read);
-  for(let i=0;i<5;i++){let row=await read(a.room);requireGame(row,'Room not found');let s=upgradeRoom(JSON.parse(row.data));
+  for(let i=0;i<COLORS.length;i++){let row=await read(a.room);requireGame(row,'Room not found');let s=upgradeRoom(JSON.parse(row.data));
    if(a.type==='join'){if(player(s,id))return jsonResponse(view(s,id));requireGame(name.length>0&&name.length<=24,'Enter a nickname (1–24 characters)');addPlayer(s,name,id)}
    else action(s,id,a);
    let r=await db.prepare('UPDATE tidebound_v2_rooms SET revision=revision+1,data=? WHERE code=? AND revision=?').bind(JSON.stringify(s),a.room,row.revision).run();if(r.meta.changes===1)return jsonResponse(view(s,id));

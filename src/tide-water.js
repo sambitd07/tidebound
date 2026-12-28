@@ -145,7 +145,7 @@ fn coastDistance(q:vec2f, nearest:f32)->f32 {
  // Smooth the shoreline only. Deep water only needs the existing sample.
  if(nearest>.65){ return nearest; }
  let size=vec2f(textureDimensions(relief));
- let pixel=(q/12.+vec2f(.5))*size-vec2f(.5);
+ let pixel=q*reliefScale+.5*size-vec2f(.5);
  let a=vec2i(floor(pixel));
  let f=fract(pixel);
  return 1.5*mix(
@@ -285,7 +285,7 @@ const tideWaterWGSL = `
 
 // Bake the shelf once per atlas. Animate crest highlights in island space.
 let tideShelfCache;
-function tideBakeShelf(ctx, field) {
+function tideBakeShelf(ctx, field, radius) {
  const size=Math.sqrt(field.length/2);
  if (!Number.isInteger(size) || !ctx.canvas?.ownerDocument) return;
  const sheet=ctx.canvas.ownerDocument.createElement('canvas');
@@ -303,7 +303,7 @@ function tideBakeShelf(ctx, field) {
   pixels.data[k+3]=255*Math.exp(-depth*2.8);
   if(depth>.045 && depth<.42 && i%17===0){
    const x=i%size,z=Math.floor(i/size);
-   crests.push([12*(x+.5)/size-6,12*(z+.5)/size-6,depth*31+Math.sin(x*.21+z*.1)]);
+   crests.push([2*radius*(x+.5)/size-radius,2*radius*(z+.5)/size-radius,depth*31+Math.sin(x*.21+z*.1)]);
   }
  }
  ink.putImageData(pixels,0,0);
@@ -425,9 +425,9 @@ function tideSkyFlat(ctx,w,h,time,cam) {
  }
 }
 
-function tideWaterFlat(ctx,width,height,timeSeconds=0,cam,field) {
+function tideWaterFlat(ctx,width,height,timeSeconds=0,cam,field,radius=6) {
  ctx.save();
- if(field && tideShelfCache?.field!==field) tideShelfCache=tideBakeShelf(ctx,field);
+ if(field && tideShelfCache?.field!==field) tideShelfCache=tideBakeShelf(ctx,field,radius);
  if(cam?.roam){
   tideSkyFlat(ctx,width,height,timeSeconds,cam);
   ctx.restore();
@@ -444,7 +444,7 @@ function tideWaterFlat(ctx,width,height,timeSeconds=0,cam,field) {
   const a=width/(2*sx),b=height/(2*sy),c=Math.cos(yaw),s=Math.sin(yaw),d=b*Math.sin(pitch);
   ctx.transform(a*c,-d*s,a*s,d*c,width/2+a*panX,height/2+b*(.21*Math.cos(pitch)-panY));
   if(tideShelfCache){
-   ctx.drawImage(tideShelfCache.sheet,-6,-6,12,12);
+   ctx.drawImage(tideShelfCache.sheet,-radius,-radius,2*radius,2*radius);
    ctx.fillStyle='rgba(226,255,244,.45)';
    for(const [x,z,phase] of tideShelfCache.crests){
     const len=.064*(Math.cos(phase+2.25*timeSeconds)-.38);

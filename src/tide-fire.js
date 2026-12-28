@@ -5,7 +5,7 @@ fn fireGlow(p:vec3f,time:f32)->vec3f{
  let dusk=1.-smoothstep(.1,.66,cam.sun.w);
  if(dusk<=.001 || cam.lights[0].w<=0.){return vec3f(0.);}
  var light=vec3f(0.);
- for(var i=0u;i<32u;i++){
+ for(var i=0u;i<54u;i++){
   let site=cam.lights[i];
   if(site.w<=0.){break;}
   let q=p-site.xyz;
@@ -29,8 +29,8 @@ fn fireGlow(p:vec3f,time:f32)->vec3f{
 `;
 
 const tideFireMesh=(()=>{
- // At most 32 compact lamps, with fewer than 150 triangles per hearth.
- const vertices=new Float32Array(32*150*30);
+ // Up to nine buildings per seat, with fewer than 150 triangles per hearth.
+ const vertices=new Float32Array(54*150*30);
  const {sin,cos,PI}=Math;
  const step=t=>t*t*(3-2*t);
  const fract=x=>x-Math.floor(x);
@@ -131,7 +131,7 @@ const tideFireMesh=(()=>{
    cursor=0;
    let count=0;
    for(const id in state.sites){
-     if(count++>=32)break;
+     if(count++>=54)break;
      const site=state.sites[id],v=state.board.vertices[id];
      ox=v.x;oz=v.y;
      const city=site.level===2,x=.078,z=city?.156:.179,t=time+ox*8.1+oz*3.7;

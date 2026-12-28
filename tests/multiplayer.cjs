@@ -98,13 +98,13 @@ async function match() {
   assert.deepEqual(await post(b, 'join', {name: 'Ben'}, 503), {error: 'Game unavailable'});
   sql.exec('DROP TABLE tidebound_v2_rooms');
   const old = await post(a, 'create', {name: 'Ada'});
-  assert.equal(old.board.variant, 1);
+  assert.ok(Number.isSafeInteger(old.board.variant) && old.board.variant > 0);
   assert.equal(old.robber, old.board.tiles.findIndex(t=>t.kind==='desert'));
   room = old.code;
   await post(b, 'join', {name: 'Ben'});
   await post(b, 'reroll', {}, 400);
   const changed = await post(a, 'reroll');
-  assert.equal(changed.board.variant, 2);
+  assert.notEqual(changed.board.variant, old.board.variant);
   assert.equal(changed.robber, changed.board.tiles.findIndex(t=>t.kind==='desert'));
   assert.deepEqual(changed.players.map(p=>p.name), ['Ada','Ben']);
   assert.notDeepEqual(changed.board.tiles, old.board.tiles);
@@ -120,6 +120,7 @@ async function match() {
   assert.deepEqual(restored.board.scores, changed.board.scores);
   assert.deepEqual(restored.transcript, []);
   seed = 5;
+  dice.push(0); // Pin the economy scenario to standard layout 1.
   room = (await post(a, 'create', {name: 'Ada'})).code;
   await post(b, 'join', {name: 'ada'}, 400);
   conflict = true;
@@ -130,17 +131,17 @@ async function match() {
   await post(c, 'join', {name: 'Cal'}, 400);
   await post(a, 'reroll', {}, 400);
   await post(b, 'camp', {at: 30}, 400);
-  // Seed 5 gives Ada grain, ore and wool on 6 and 3, Ben starting clay.
-  for (const [who, at] of [[a,30], [b,2], [b,12], [a,32]]) {
+  // Layout 1 gives Ada grain, ore and wool on 8 and 3, Ben starting clay.
+  for (const [who, at] of [[a,1], [b,25], [b,27], [a,41]]) {
     s = await post(who, 'camp', {at});
     const edge = s.board.edges.findIndex(e => e.a === at || e.b === at);
     s = await post(who, 'trail', {at: edge});
   }
   assert.equal(s.phase, 'roll');
   await post(b, 'roll', {}, 400);
-  s = await roll(a, 6);
+  s = await roll(a, 8);
   const trade = {to: s.players[1].id, give: [0,0,0,1,0], want: [0,1,0,0,0]};
-  assert.equal(s.transcript[1], 'Ada rolled 3 + 3 = 6.');
+  assert.equal(s.transcript[1], 'Ada rolled 4 + 4 = 8.');
   assert.ok(s.transcript.some(line => line.includes('collected')));
   assert.deepEqual((await poll(b)).transcript, s.transcript);
   await post(a, 'offer', {...trade, want:[0,20,0,0,0]}, 400);
@@ -169,8 +170,8 @@ async function match() {
       s = await post(a, 'move', target ? {at,target,pick:0} : {at});
       assert.equal(s.phase, 'roll');
     }
-    s = await roll(a, 6);
-    for (const at of [30, 32]) {
+    s = await roll(a, 8);
+    for (const at of [1, 41]) {
       if (s.sites[at].level === 1 && s.hand[2] >= 2 && s.hand[4] >= 3)
         s = await post(a, 'haven', {at});
     }
@@ -269,6 +270,27 @@ async function match() {
   assert.equal(observer.players[1].hand,undefined);
   assert.equal(observer.pick,undefined);
   assert.equal(observer.phase,'build');
+  // Six simultaneous sessions contend on a single revision, then converge.
+  const seats=await Promise.all(Array.from({length:6},login));
+  room=(await post(seats[0],'create',{name:'Seat0',expanded:true})).code;
+  await Promise.all(seats.slice(1).map((cookie,i)=>post(cookie,'join',{name:'Seat'+(i+1)})));
+  await post(a,'join',{name:'Seventh'},400);
+  const watch=(cookie,tag)=>request('/api?room='+room+'&presence=1',{
+    headers:{Cookie:cookie,'X-Tide-Poll':'compact',...(tag?{'If-None-Match':tag}:{})}});
+  const tags=await Promise.all(seats.map(async cookie=>(await watch(cookie)).headers.get('ETag')));
+  const nextMap=await post(seats[0],'reroll');
+  await Promise.all(seats.map((cookie,i)=>post(cookie,'chat',{text:'Ready '+i})));
+  await Promise.all(seats.map(async(cookie,i)=>{
+    const res=await watch(cookie,tags[i]);
+    const snapshot=await res.json();
+    assert.deepEqual(snapshot.board,nextMap.board);
+    assert.equal(snapshot.players.length,6);
+    assert.equal(snapshot.chat.length,6);
+    assert.equal(snapshot.players.filter(p=>p.id==='me').length,1);
+    for(const p of snapshot.players){assert.equal(p.hand,undefined);assert.equal(p.cards,undefined)}
+    assert.equal((await watch(cookie,res.headers.get('ETag'))).status,304);
+  }));
+  console.log('Passed simultaneous joins, chat, board changes and private conditional polls for six seats.');
   console.log('Passed four-player shortages, partial production, seven, discard, reconnect and duplicate picks.');
   console.log('Passed two-session match through victory, trade, reconnect, revision retry and private views.');
 }

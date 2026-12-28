@@ -170,7 +170,7 @@ window.TidePresence = (() => {
    const stream=direct.get(id);
    const live=stream&&now-stream.arrival<950;
    const target=live?sample(stream.queue,now-stream.offset-stream.delay,'t'):
-     sample(track.queue,now-relayDelay,'time');
+     sample(track.queue,now-(session?.relayDelay??relayDelay),'time');
    const prev=track.last;
    // Blend short timeline corrections at a frame-rate independent rate.
    // Skip long pauses and actual respawns.
@@ -248,7 +248,11 @@ window.TidePresence = (() => {
   // A passive seat cannot discover the walker through WebRTC. Maintain a
   // low-rate relay snapshot even if all other explorers have direct links.
   const passive=linked||!tracks.size;
-  const interval=passive?(!linked&&now-s.started<3000?540:1600):(sustained?300:relayPeriod);
+  // Bound total relay requests per room when direct connections fail.
+  // At six seats this keeps two hours of sustained movement below 66k POSTs.
+  const period=sustained?Math.max(300,state.players.length*110):relayPeriod;
+  s.relayDelay=period+30;
+  const interval=passive?(!linked&&now-s.started<3000?540:1600):period;
   if(!signals.length&&!s.retry&&now-s.poll<interval)return;
   const send=changed||now-s.sent>2000||(passive&&interval===1600)||signals.length>0||s.retry;
   s.poll=now;

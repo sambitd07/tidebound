@@ -83,7 +83,8 @@
     const playerTab = button('Players', () => switchTo(false));
     const bankTab = button('Bank & ports', () => switchTo(true));
     tabs.append(playerTab,bankTab);
-    switchTo(Number.isInteger(index));
+    tabs.hidden = !!state.paired;
+    switchTo(state.paired || Number.isInteger(index));
     const give = empty(), want = empty(), controls = [], held = [];
     partner.replaceChildren(...state.players.filter(p => p.id !== 'me').map(p => new Option(p.name,p.id)));
     const note = node('p',null,'td-help');
@@ -101,6 +102,7 @@
     const preview = node('div',null,'td-preview');
     bank.append(node('h3','Give from your hand'),giveMarket,node('h3','Receive from the bank'),wantMarket,preview,rateLabel,market);
     $('tradeForm').replaceChildren(tabs,players,bank);
+    if (state.paired) bank.prepend(node('p','Player 2 can trade with the bank and ports only.','td-help'));
     const best = state.hand.findIndex((n,i) => n >= state.rates[i]);
     const first = Number.isInteger(index) ? index : Math.max(0,best);
     let prices;
@@ -134,13 +136,13 @@
       G.forEach((_,i) => {
         held[i].textContent = state.hand[i];
         controls[2*i](want[i] ? 0 : state.hand[i]);
-        controls[2*i+1](give[i] ? 0 : 19);
+        controls[2*i+1](give[i] ? 0 : state.expanded ? 24 : 19);
       });
       const problem = give.some((n,i) => n > state.hand[i]) ? 'Your hand changed. Reduce your offer.' :
         !sum(give) || !sum(want) ? 'Choose different goods to give and receive.' :
         state.offers.length >= 12 ? 'Withdraw an offer before sending another.' : '';
       note.textContent = problem || 'Offers expire at the end of your turn.';
-      offer.disabled = busy || !!problem || !partner.value;
+      offer.disabled = busy || state.paired || !!problem || !partner.value;
       updateMarket();
     }
     show(trade,update);

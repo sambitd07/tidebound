@@ -283,7 +283,7 @@ window.TideDice = (() => {
   }
 
   function update(state) {
-    const key = [state.round, state.turn].join('/');
+    const key = [state.round, state.primary ?? state.turn].join('/');
     const sameRoom = room === state.code && room !== undefined;
     const starting = !sameRoom || key !== turn;
     const pair = state.dice;

@@ -2,7 +2,7 @@
 
 A browser-based multiplayer game with two update rates. A Cloudflare Worker validates board actions and commits them to D1. Browsers exchange transient movement over WebRTC and render the same island from overhead or at eye level.
 
-[Run locally](#run-locally) · [Trace a turn](#trace-a-turn) · [Rendering](#rendering-one-island-twice) · [Motion protocol](docs/motion.md) · [Tests](#verification) · [Controls and hosting](docs/operations.md)
+[Run locally](#run-locally) · [Board sizes](#island-generation-and-paired-turns) · [Trace a turn](#trace-a-turn) · [Rendering](#rendering-one-island-twice) · [Motion protocol](docs/motion.md) · [Tests](#verification) · [Controls and hosting](docs/operations.md)
 
 ## Mechanics at a glance
 
@@ -11,6 +11,26 @@ A browser-based multiplayer game with two update rates. A Cloudflare Worker vali
 | [![Dice fall onto the island and production updates the hand](docs/media/turn.webp)](docs/media/turn.mp4) | [![An explorer takes a punch, tumbles and gets back up](docs/media/motion.webp)](docs/media/motion.mp4) |
 | Roll for resources from adjacent tiles. Trade with players or ports, connect settlements by road and upgrade them to cities. A seven brings the robber into play. Reach **10 points on your turn** to win. | Walk the same island with **WASD**. Sprint with **Shift**, crouch or slide with **C**, and jump with **Space**. Click or press **F** to punch. Steer a tumble with WASD while the match continues. |
 | [Trace the turn](#trace-a-turn) | [Follow a pose across the network](#real-time-motion) |
+
+## Island generation and paired turns
+
+| Layout | Seats | Tiles / deserts | Vertices / edges | Ports | Stock per resource | Development cards |
+| --- | --- | --- | --- | --- | --- | --- |
+| Standard | 2–4 | 19 / 1 | 54 / 72 | 9 | 19 | 25 |
+| Expanded | 5–6 | 30 / 2 | 80 / 109 | 11 | 24 | 34 |
+
+**Generation.** The [Worker](src/worker.template.js) draws a seed from 1 to 1,000,000 at creation. `island(variant, expanded)` scores 24 candidate layouts per seed. **New map** rejects repeated terrain, even if the initial draw repeats. The host can switch sizes in the lobby while the group fits.
+
+**Turn order.** Expanded games use the [2022 paired-player rules](https://www.catan.com/sites/default/files/2024-03/Catan%20Game%205-6%20Rules%202022%20240313.pdf) with randomized setup. Opening rolls pick the starter. After two placement passes in opposite directions, one production roll serves both players.
+
+| Active seat | Trade | Build and play |
+| --- | --- | --- |
+| Player 1 · `primary` | Players, bank and ports | Build, buy cards, play one eligible card |
+| Player 2 · `(primary + 3) % seats` | Bank and ports only | Same actions, no second roll |
+
+The server closes open offers before the handoff. Each player can win during their portion. Once Player 2 finishes, both roles advance one seat.
+
+**Check the rules** · [Seed and topology checks](tests/boards.cjs) · [Five- and six-seat rotations](tests/expansion.cjs) · [Concurrent sessions](tests/multiplayer.cjs)
 
 ## Architecture
 
@@ -47,7 +67,7 @@ Open [localhost:8788/catan](http://localhost:8788/catan) in desktop Chrome and u
 **[Download the roll and payout · MP4, 5 s](https://raw.githubusercontent.com/sambitd07/tidebound/main/docs/media/turn.mp4)** · Seeded four-seat fixture running the game rules and UI in Chrome.
 
 1. The browser submits a roll action. The [Worker](src/worker.template.js) checks the seat and phase, samples both dice, then computes production or enters the discard and robber flow.
-2. The Worker writes the room only if its stored revision still matches the revision it read. A conflict sends the action back through validation against fresh state, with up to five attempts.
+2. The Worker writes the room only if its stored revision still matches the revision it read. A conflict sends the action back through validation against fresh state, with up to six attempts.
 3. `view(s, id)` returns the caller's hand and private cards, public counts for opponents and offers involving that seat. The draw pile stays on the server.
 4. [Dice animation](src/tide-dice.js) uses the committed pair to orient the meshes. [Harvest effects](src/tide-harvest.js) consume the production result. A repeated room refresh cannot award another payout.
 
@@ -63,7 +83,7 @@ The [island generator](src/worker.template.js) deduplicates shared hex corners a
 
 - **Geometry lifetime.** [`rebuildScene`](src/tide-renderer.js) caches terrain by room, island variant, tiles and ports. A separate key tracks pieces. Moving a robber leaves the landscape buffers intact.
 - **Two draw paths.** [`paintGPU` and `paintFlat`](src/tide-renderer.js) consume the same triangle data. WebGPU runs WGSL shaders. The fallback rasterizes triangles into a pixel buffer for Canvas.
-- **Collision.** A 512 × 512 height grid and separate overhead clearances support walking, stepping and sliding. The [pier mesh](src/tide-scenery.js) and [walking surface](src/tide-renderer.js) use the same ramp profile to bridge tiny gaps between planks.
+- **Collision.** A 512 × 512 height grid (640 × 640 on expanded islands) and separate overhead clearances support walking, stepping and sliding. The [pier mesh](src/tide-scenery.js) and [walking surface](src/tide-renderer.js) use the same ramp profile to bridge tiny gaps between planks.
 
 ## Real-time motion
 
@@ -73,6 +93,8 @@ The [transport](src/tide-realtime.js) sends a 52-byte pose on an unordered chann
 
 A swing carries an action sequence. The [receiving client](src/tide-combat.js) checks distance, aim and cover. The [ragdoll solver](src/tide-ragdoll.js) advances 19 joints at a fixed 144 Hz simulation step. The visible mesh and first-person camera both read the solved joints. Knockdowns cannot alter the board economy.
 
+**Relay budget.** With all seats directly connected, movement polling stops. With WebRTC unavailable, the [six-client simulation](tests/live-motion.cjs) measures 546 relay requests in a steady minute of continuous movement. This excludes board refreshes, initial negotiation and game actions. [Conditional polls](tests/presence.cjs) send only poses when movement changes but the room revision stays the same.
+
 See [packet layout, timing and failure modes](docs/motion.md). Direct connections can expose network addresses to other explorers.
 
 ## Verification
@@ -81,7 +103,7 @@ See [packet layout, timing and failure modes](docs/motion.md). Direct connection
 python scripts/check.py
 ```
 
-The [test runner](scripts/check.py) builds the Worker and runs the core suites. Coverage includes [500 seeded boards](tests/boards.cjs), [room caching](tests/cache.mjs), [motion interpolation](tests/live-motion.cjs), [terrain clearance](tests/props.cjs) and [ragdoll stability](tests/ragdoll.cjs).
+The [test runner](scripts/check.py) builds the Worker and runs the core suites. Coverage includes [500 seeded boards per size](tests/boards.cjs), [room caching](tests/cache.mjs), [motion interpolation](tests/live-motion.cjs), [terrain clearance](tests/props.cjs) and [ragdoll stability](tests/ragdoll.cjs).
 
 For the optional rendering suites, install the test dependencies once. `--gpu` runs both Canvas and WebGPU and requires a compatible adapter.
 
