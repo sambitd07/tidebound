@@ -35,7 +35,7 @@ const paint = new Function(...Object.keys(page),'let state,mode,busy=false;\n'+r
 const game = createGame('ABCDEF');
 addPlayer(game,'Ada','a'); addPlayer(game,'Ben','b');
 action(game,'a',{type:'start'});
-function check(type, id='a') {
+function check(type, id=game.players[0].id) {
   const s = view(game,id);
   const available = paint(s,type);
   assert.equal(layer.children.filter(el=>el.cls.includes('tb-token')).length,19);
@@ -55,9 +55,9 @@ function check(type, id='a') {
   assert.deepEqual(events.splice(0),expected);
   return expected;
 }
-assert.equal(check('camp','b').length,0);
+assert.equal(check('camp',game.players[1].id).length,0);
 {
-  const state=view(game,'a');
+  const state=view(game,game.players[0].id);
   paint(state,'camp');
   const pins=layer.children.filter(el=>el.cls.includes('tb-pin'));
   assert.equal(pins.length,54);
@@ -93,7 +93,7 @@ game.players[0].hand.fill(0);
 game.phase='free';game.free=2;game.resume='build';
 assert.ok(check('trail').length);
 game.phase='robber';
-const s=view(game,'a');
+const s=view(game,game.players[0].id);
 paint(s,null);
 const before=layer.children;
 paint(s,null);

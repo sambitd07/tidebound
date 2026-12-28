@@ -60,7 +60,10 @@ window.TideRealtime=(()=>{
    return {update:noop,drain:()=>[],send:noop,connected:()=>false,close:noop}
   }
   function seat(id){
-   if(closed||!state||state.code!==room||state.players[self]?.id!=='me'||id==='me')return -1;
+   if(closed||!state||state.code!==room||id==='me')return -1;
+   // A lobby explorer can still be connected when play order is shuffled.
+   if(state.players[self]?.id!=='me')self=state.players.findIndex(p=>p.id==='me');
+   if(self<0)return -1;
    return state.players.findIndex(player=>player.id===id)
   }
   function current(p){return peers.get(p.id)===p&&seat(p.id)>=0}

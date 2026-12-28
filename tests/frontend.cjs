@@ -385,6 +385,7 @@ async function test(saved) {
     get('room').value = game.code;
     addPlayer(game, 'Bea', 'guest');
     await click('join', 'join');
+    dice.push(1); // Preserve this fixture's seat order.
     await click('start', 'start');
     assert.equal(game.phase, 'found');
     assert.equal(get('scores').childElementCount,0,'clear map ratings when setup starts');
@@ -668,7 +669,7 @@ async function test(saved) {
     }
     assert.equal(get('seats').textContent,'6 / 6');
     assert.equal(all('#players .player').length,6);
-    dice.push(5,5,...Array(10).fill(0));
+    dice.push(5,4,3,2,1, 5,5,...Array(10).fill(0));
     await click('start','start');
     assert.equal(game.turn,0);
     assert.equal(all('.tb-camp').length, game.board.vertices.length);

@@ -21,7 +21,7 @@ A browser-based multiplayer game with two update rates. A Cloudflare Worker vali
 
 **Generation.** The [Worker](src/worker.template.js) draws a seed from 1 to 1,000,000 at creation. `island(variant, expanded)` scores 24 candidate layouts per seed. **New map** rejects repeated terrain, even if the initial draw repeats. The host can switch sizes in the lobby while the group fits.
 
-**Turn order.** Expanded games use the [2022 paired-player rules](https://www.catan.com/sites/default/files/2024-03/Catan%20Game%205-6%20Rules%202022%20240313.pdf) with randomized setup. Opening rolls pick the starter. After two placement passes in opposite directions, one production roll serves both players.
+**Turn order.** The Worker shuffles the seats once when the host starts a game. The first shuffled seat starts on a standard island. Expanded games use the [2022 paired-player rules](https://www.catan.com/sites/default/files/2024-03/Catan%20Game%205-6%20Rules%202022%20240313.pdf) with randomized setup. Opening rolls pick the starter. After two placement passes in opposite directions, one production roll serves both players.
 
 | Active seat | Trade | Build and play |
 | --- | --- | --- |

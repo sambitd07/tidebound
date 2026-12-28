@@ -350,6 +350,8 @@ function action(s,id,a){
  if(a.type==='start'){
   requireGame(s.phase==='lobby'&&s.players[0].id===id,'Only the host can start');
   requireGame(s.players.length>=(s.expanded?5:2),s.expanded?'At least five players needed':'At least two players needed');
+  // Randomize the entire rotation once. Each seat keeps its identity and color.
+  shuffle(s.players);
   s.turn=s.primary=s.starter=s.expanded?openingRoll(s):0;
   s.phase='found';addLog(s,current(s).name+' chooses the first founding camp.');return
  }

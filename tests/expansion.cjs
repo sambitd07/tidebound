@@ -37,8 +37,12 @@ assert.throws(()=>createGame('ABC123','true'),/board size/);
   delete s.paired;
   delete s.primary;
   upgradeRoom(s);
+  rolls.push(1,1,1); // Swap each successive seat with the first.
   act(s,'start');
   assert.equal(s.turn,0);
+  assert.deepEqual(s.players.map(p=>p.id),['seat1','seat2','seat3','seat0']);
+  assert.throws(()=>action(s,'seat0',{type:'camp',at:0}),/turn/);
+  assert.equal(view(s,'seat1').players[0].id,'me');
   assert.equal(s.expanded,false);
   assert.equal(s.paired,false);
 }
@@ -57,9 +61,10 @@ for(const n of [5,6]){
   for(const [card,count] of Object.entries({Knight:20,Point:5,Invention:3,'Road Building':3,Monopoly:3}))
     assert.equal(s.deck.filter(c=>c===card).length,count);
   // Two leaders tie, last seat wins the tiebreak and starts setup.
-  rolls.push(6,6,...Array(2*(n-2)).fill(1),6,6,2,2,3,3);
+  rolls.push(...Array(n-1).fill(1),6,6,...Array(2*(n-2)).fill(1),6,6,2,2,3,3);
   act(s,'start');
   assert.equal(s.starter,n-1);
+  assert.equal(s.players[0].id,'seat1');
   assert.equal(rolls.length,0);
   const forward=s.players.map((_,i)=>(n-1+i)%n);
   for(const index of [...forward,...forward.toReversed()]){

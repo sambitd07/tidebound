@@ -46,6 +46,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  const [answer]=b.drain();assert.equal(answer.to,'a');assert.equal(answer.key,offer.key);assert.equal(answer.type,'answer');
  a.update(['b'],[{...answer,from:'b',key:crypto.randomUUID()}]);assert(!offerer.remoteDescription);
  a.update(['b'],[{...answer,from:'b'}]);await flush();assert.equal(offerer.remoteDescription.type,'answer');
+ // Reordering lobby seats must not invalidate an established peer.
+ a.state.players.reverse();b.state.players.reverse();
  const ach=offerer.ch,bch=new Channel(ach.label);
  assert.equal(ach.ordered,false);assert.equal(ach.maxRetransmits,0);
  ach.other=bch;bch.other=ach;answerer.ondatachannel({channel:bch});
@@ -71,6 +73,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  now+=33;a.send({...f,t:now});
  assert.equal(received.length,71);
  ach.bufferedAmount=0;
+ a.state.players.reverse();b.state.players.reverse();
  b.state.players.pop();
  now+=33;a.send({...f,t:now});
  assert.equal(received.length,71);

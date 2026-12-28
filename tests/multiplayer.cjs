@@ -127,6 +127,7 @@ async function match() {
   await post(b, 'join', {name: 'Ben'});
   assert.equal(conflict, false);
   await post(b, 'start', {}, 400);
+  dice.push(1); // Keep Ada first for this economy fixture.
   let s = await post(a, 'start');
   await post(c, 'join', {name: 'Cal'}, 400);
   await post(a, 'reroll', {}, 400);
