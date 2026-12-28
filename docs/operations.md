@@ -25,7 +25,9 @@ The start menu and pregame room show the number of signed-in sessions active acr
 
 ## Room lifetime
 
-Lobbies and started games expire after five minutes without member activity. Visible tabs renew the room through standard polling. Hidden tabs send one conditional request per minute while their browser allows background timers. Closing the last tab, leaving for the menu, losing connectivity or suspending all devices lets the timer run out. Rejoin from the same browser before expiry to recover a seat.
+The roster grays out a disconnected seat and labels it **Offline** on the next refresh. Every seat has its own 30-second connection window, renewed at most once every 10 seconds by routine foreground polls. A background heartbeat grants 90 seconds. Status changes arrive in the `X-Tide-Offline` response header even on a 304. The bit at each roster index marks an offline seat. Shuffling seats preserves connections by player ID.
+
+The five-minute grace period begins when the last connection window expires, for any number of seats. A single member returning before the deadline keeps the room open. Visible tabs renew the room through standard polling. Hidden tabs send one conditional request per minute while their browser allows background timers. Closing the last tab, leaving for the menu, losing connectivity or suspending all devices lets the timer run out. Rejoin from the same browser before expiry to recover a seat.
 
 The Worker checks the deadline before serving the room, accepting a join or applying an action. Activity timestamps are separate from game revisions. The next request removes an expired room, and creating a new room also clears up to 32 expired records through an index. Existing rooms get a fresh grace period when the database first upgrades.
 

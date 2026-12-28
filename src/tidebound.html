@@ -44,6 +44,10 @@ header{padding:8px clamp(12px,2vw,32px);min-height:56px;background:linear-gradie
 .turnButtons{display:flex;gap:6px;margin-top:12px}.turnButtons button{flex:auto}#start{width:100%;margin-top:10px}
 .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}.actions button{text-align:left;padding:8px 9px}.actions button small{font-size:11px;display:block;font-weight:400;margin-top:4px}
 .player{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:2px 9px;padding:7px 0;align-items:center;border-top:1px solid var(--line)}
+.player.offline{filter:grayscale(1);color:var(--muted)}
+.player.offline .dot{background:transparent!important;border:1px solid currentColor;box-shadow:none}
+.player.offline .active{color:inherit}
+.player .offlineLabel{display:inline-block;margin-left:6px;font-size:11px;font-weight:600;color:var(--muted)}
 .player:first-child{margin-top:7px}.dot{height:10px;width:10px;border-radius:50%;box-shadow:0 0 7px #12221977}.player .stats{grid-column:2/-1;font-size:11px;color:var(--muted)}.player span{overflow-wrap:anywhere}.player .active,.player strong{color:var(--accent)}
 .feed{font-size:13px;max-height:146px;overflow:auto;scrollbar-color:#8b9d83 transparent;scrollbar-width:thin;overflow-wrap:anywhere}
 .feed div{padding:6px 0;border-top:1px solid #58674e88;color:#d6d8c4}.feed div:first-child{border:0}
@@ -685,6 +689,7 @@ async function send(a){
   await revealRoll(j);
   if(epoch!==generation)return;
   soundChange(state,j,a);
+  applyConnections(r);
   state=j;if(a.type!=='chat')mode=null;busy=false;
   render();
   if(['start','reroll'].includes(a.type))focusMap();
@@ -708,7 +713,7 @@ document.addEventListener('visibilitychange',()=>{
 // Hidden tabs pause board polling. A lightweight membership check keeps
 // a background room open without fetching the board or publishing motion.
 let backgroundPulse;
-function scheduleBackgroundPulse(){
+function scheduleBackgroundPulse(immediate=false){
  clearTimeout(backgroundPulse);
  if(!document.hidden||!code||!state)return;
  const room=code;
@@ -721,9 +726,9 @@ function scheduleBackgroundPulse(){
    if([401,403,404].includes(r.status))return;
   }catch{}
   if(room===code)scheduleBackgroundPulse();
- },60000);
+ },immediate?0:60000);
 }
-document.addEventListener('visibilitychange',scheduleBackgroundPulse);
+document.addEventListener('visibilitychange',()=>scheduleBackgroundPulse(true));
 let nextPulse=0,onlineTimer,onlineRequest,onlineTotal;
 function displayOnline(total){
  onlineTotal=total;
@@ -772,6 +777,7 @@ async function refresh(){
    cache:'no-store',signal:controller.signal,headers
   });
   if(!current())return;
+  if(r.status===304||r.ok)applyConnections(r);
   if(pulse&&(r.ok||r.status===304)){
    if(pulse==='count')displayOnline(Number(r.headers.get('X-Tide-Online')));
    nextPulse=Date.now()+(pulse==='count'?15000:30000);
@@ -820,7 +826,7 @@ $('copyRoom').onclick=async()=>{
  }catch{showError('Copy the room code '+code)}
 };
 $('leave').onclick=()=>{
- clearTimeout(backgroundPulse);
+ clearTimeout(backgroundPulse);offlineSeats=0;
  if(cam.roam)cam.exitRoam();
  generation++;busy=false;immediate=false;
  $('game').removeAttribute('aria-busy');$('entry').removeAttribute('aria-busy');
@@ -915,6 +921,21 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&!document.querySelector('dialog[open],#ti-panel:not([hidden])')&&!e.defaultPrevented)cancelBuild();
 });
 
+let offlineSeats=0;
+function applyConnections(response){
+ const mask=Number(response.headers.get('X-Tide-Offline')||0);
+ if(offlineSeats===mask)return;
+ offlineSeats=mask;
+ // A 304 can change the roster without changing the game revision.
+ [...$('players').children].forEach(markConnection);
+}
+function markConnection(row,index){
+ const offline=!!(offlineSeats&(1<<index));
+ row.classList.toggle('offline',offline);
+ const label=row.querySelector('.offlineLabel');
+ if(offline&&!label)row.children[1].append(node('span','Offline','offlineLabel'));
+ if(!offline&&label)label.remove();
+}
 function showCrew(lobby,pairedTurn){
  clearTimeout(onlineTimer);displayOnline(onlineTotal);
  $('seats').textContent=lobby?state.players.length+' / '+(state.expanded?6:4):'Goal · 10 points';
@@ -933,6 +954,7 @@ function showCrew(lobby,pairedTurn){
    }
   }
   row.append(dot,name);
+  markConnection(row,i);
   if(lobby){
    if(!i)row.append(node('strong','Host'));
   }else{

@@ -557,7 +557,7 @@ const roomSeats=COLORS.map((_,i)=>"json_extract(r.data,'$.players["+i+"].id')").
 // On a conditional poll, return only seat IDs from D1 when the revision
 // matches. Always check membership, even on 304 and motion-only responses.
 const seatList="json_array("+roomSeats+") AS seats";
-const pollColumns="SELECT r.last_seen,r.revision,CASE WHEN r.revision<>? THEN r.data END AS data,"+seatList;
+const pollColumns="SELECT r.last_seen,r.seat_until,r.revision,CASE WHEN r.revision<>? THEN r.data END AS data,"+seatList;
 const roomWithPeers=pollColumns+",(SELECT json_group_array("+
  "json_object('id',p.participant,'seq',p.seq,'frames',p.frames)) FROM tidebound_presence p "+
  "WHERE p.code=r.code AND p.participant IN ("+roomSeats+") AND p.participant<>? "+
@@ -569,7 +569,7 @@ async function presence(db,a,id,read){
  const members=room?JSON.parse(room.seats).filter(Boolean):[];
  if(!members.includes(id))return jsonResponse({error:'Join this room first'},403);
  const others=members.filter(p=>p!==id);
- if(!a.leave)await touchRoom(db,a.room,room);
+ if(!a.leave)await touchRoom(db,a.room,room,id);
  for(const signal of a.signals||[])requireGame(others.includes(signal.to),'Invalid signal target');
  const now=Date.now();
  const exchange=async()=>{
@@ -616,10 +616,13 @@ async function onlinePlayers(db,id,count){
  return (await db.prepare('SELECT COUNT(*) AS total FROM tidebound_online WHERE seen>?').bind(cutoff).first()).total;
 }
 
-// One activity clock per room, independent of game state and its ETag.
+// Seat deadlines are keyed by participant ID, so a shuffle cannot swap
+// connection status. The indexed last_seen holds the last deadline in the
+// room. Only after that seat goes offline does the five-minute grace begin.
+const activeLease=30000,backgroundLease=90000;
 const roomTimeout=5*60*1000;
 async function ensureRooms(db){
- await db.prepare('CREATE TABLE IF NOT EXISTS tidebound_v2_rooms (code TEXT PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL, last_seen INTEGER)').run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS tidebound_v2_rooms (code TEXT PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL, last_seen INTEGER, seat_until TEXT NOT NULL DEFAULT '{}')").run();
  const index=()=>db.prepare('CREATE INDEX IF NOT EXISTS tidebound_room_activity ON tidebound_v2_rooms(last_seen)').run();
  try{await index()}catch(e){
   if(!/no such column: .*last_seen/i.test(e.message))throw e;
@@ -629,14 +632,34 @@ async function ensureRooms(db){
   catch(err){if(!/duplicate column name: last_seen/i.test(err.message))throw err}
   await index();
  }
- await db.prepare('UPDATE tidebound_v2_rooms SET last_seen=? WHERE last_seen IS NULL').bind(Date.now()).run();
+ const initialize=()=>db.prepare("UPDATE tidebound_v2_rooms SET last_seen=?,seat_until='{}' WHERE last_seen IS NULL").bind(Date.now()+activeLease).run();
+ try{await initialize()}catch(e){
+  if(!/no such column: .*seat_until|has no column named seat_until/i.test(e.message))throw e;
+  try{await db.prepare("ALTER TABLE tidebound_v2_rooms ADD COLUMN seat_until TEXT NOT NULL DEFAULT '{}'").run()}
+  catch(err){if(!/duplicate column name: seat_until/i.test(err.message))throw err}
+  await initialize();
+ }
 }
-async function touchRoom(db,code,row){
+function offlineMask(seats,id,leases){
  const now=Date.now();
- // Collapse simultaneous polls across every seat into one write per 10s.
- if(row.last_seen!=null&&now-row.last_seen<10000)return;
- await db.prepare('UPDATE tidebound_v2_rooms SET last_seen=? WHERE code=? AND (last_seen IS NULL OR last_seen<=?)')
-  .bind(now,code,now-10000).run();
+ return String(seats.reduce((mask,seat,i)=>seat&&seat!==id&&!(leases[seat]>now)?mask|(1<<i):mask,0));
+}
+function roomResponse(s,id,leases){
+ const result=jsonResponse(view(s,id));
+ result.headers.set('X-Tide-Offline',offlineMask(s.players.map(p=>p.id),id,leases));
+ return result;
+}
+async function touchRoom(db,code,row,id,background=false){
+ const leases=JSON.parse(row.seat_until);
+ const until=Date.now()+(background?backgroundLease:activeLease);
+ // Skip redundant refreshes. Update a single JSON key atomically so
+ // concurrent heartbeats from other players cannot overwrite each other.
+ if((leases[id]||0)<=until-10000){
+  const path='$."'+id+'"';
+  await db.prepare('UPDATE tidebound_v2_rooms SET seat_until=json_set(seat_until,?,?),last_seen=MAX(COALESCE(last_seen,0),?) WHERE code=? AND COALESCE(json_extract(seat_until,?),0)<=?')
+   .bind(path,until,until,code,path,until-10000).run();
+ }
+ return leases;
 }
 
 async function gameRoute(req,env,url,path){
@@ -671,15 +694,15 @@ async function gameRoute(req,env,url,path){
 
   const read=async (code,withPeers=false,revision=null,seatsOnly=false)=>{
    const lookup=()=>seatsOnly
-    ? db.prepare("SELECT r.last_seen,r.revision,"+seatList+" FROM tidebound_v2_rooms r WHERE r.code=?").bind(code).first()
+    ? db.prepare("SELECT r.last_seen,r.seat_until,r.revision,"+seatList+" FROM tidebound_v2_rooms r WHERE r.code=?").bind(code).first()
     : withPeers
     ? db.prepare(roomWithPeers).bind(revision??-1,id,Date.now()-5000,code).first()
     : revision!==null
     ? db.prepare(pollColumns+" FROM tidebound_v2_rooms r WHERE r.code=?").bind(revision,code).first()
-    : db.prepare('SELECT last_seen,revision,data FROM tidebound_v2_rooms WHERE code=?').bind(code).first();
+    : db.prepare('SELECT last_seen,seat_until,revision,data FROM tidebound_v2_rooms WHERE code=?').bind(code).first();
    let row;
    try{row=await lookup()}catch(e){
-    if(/no such table: (?:main\.)?tidebound_v2_rooms\b|no such column: (?:r\.)?last_seen\b/i.test(e.message))await ensureRooms(db);
+    if(/no such table: (?:main\.)?tidebound_v2_rooms\b|no such column: (?:r\.)?(?:last_seen|seat_until)\b/i.test(e.message))await ensureRooms(db);
     else if(!withPeers||!/no such table: (?:main\.)?tidebound_presence\b/i.test(e.message))throw e;
     else await ensureRooms(db);
     if(withPeers)await ensurePresence(db);
@@ -707,14 +730,14 @@ async function gameRoute(req,env,url,path){
    const s=row.data?upgradeRoom(JSON.parse(row.data)):null;
    const seats=s?s.players.map(p=>p.id):JSON.parse(row.seats);
    if(!seats.includes(id))return jsonResponse({error:'Join this room first'},403);
-   await touchRoom(db,code,row);
+   const leases=await touchRoom(db,code,row,id,heartbeat);
    const now=Date.now();
    const peers=withPeers?JSON.parse(row.peers).filter(p=>now-p.seq<5000):[];
    // Sequence plus seat distinguishes simultaneous updates and removals. Age
    // ticks alone do not force clients to download a full room every poll.
    const poses=withPeers?'-p'+peers.map(p=>seats.indexOf(p.id)+'.'+p.seq).sort().join('_'):'';
    const tag='"v7-'+code+'-'+row.revision+'-'+id+poses+'"';
-   const headers={...baseHeaders,'Cache-Control':'private, no-cache',Vary:'Cookie',ETag:tag};
+   const headers={...baseHeaders,'Cache-Control':'private, no-cache',Vary:'Cookie',ETag:tag,'X-Tide-Offline':offlineMask(seats,id,leases)};
    // Refresh the lease on the existing authenticated poll, including 304s.
    const pulse=req.headers.get('X-Tide-Online');
    if(pulse==='touch'||pulse==='count'){
@@ -742,13 +765,25 @@ async function gameRoute(req,env,url,path){
   await ensureRooms(db);
   // Reclaim abandoned rooms even when nobody ever tries the old code.
   await db.prepare('DELETE FROM tidebound_v2_rooms WHERE code IN (SELECT code FROM tidebound_v2_rooms WHERE last_seen<=? ORDER BY last_seen LIMIT 32)').bind(Date.now()-roomTimeout).run();
-  for(let i=0;i<5;i++){let code=hex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();let s=createGame(code,a.expanded);addPlayer(s,name,id);let r=await db.prepare('INSERT INTO tidebound_v2_rooms(code,revision,data,last_seen) VALUES(?,1,?,?) ON CONFLICT(code) DO NOTHING').bind(code,JSON.stringify(s),Date.now()).run();if(r.meta.changes===1)return jsonResponse(view(s,id))}throw new Error('Could not create room')}
+  for(let i=0;i<5;i++){
+   const code=hex(crypto.getRandomValues(new Uint8Array(3))).toUpperCase();
+   const s=createGame(code,a.expanded);
+   addPlayer(s,name,id);
+   const until=Date.now()+activeLease,leases={[id]:until};
+   const r=await db.prepare('INSERT INTO tidebound_v2_rooms(code,revision,data,last_seen,seat_until) VALUES(?,1,?,?,?) ON CONFLICT(code) DO NOTHING')
+    .bind(code,JSON.stringify(s),until,JSON.stringify(leases)).run();
+   if(r.meta.changes===1)return roomResponse(s,id,leases);
+  }
+  throw new Error('Could not create room')}
   requireGame(typeof a.room==='string'&&/^[A-F0-9]{6}$/.test(a.room),'Invalid room code');
   if(a.type==='presence')return await presence(db,a,id,read);
   for(let i=0;i<COLORS.length;i++){let row=await read(a.room);requireGame(row,'Room not found');let s=upgradeRoom(JSON.parse(row.data));
-   if(a.type==='join'){if(player(s,id)){await touchRoom(db,a.room,row);return jsonResponse(view(s,id))}requireGame(name.length>0&&name.length<=24,'Enter a nickname (1–24 characters)');addPlayer(s,name,id)}
+   if(a.type==='join'){if(player(s,id))return roomResponse(s,id,await touchRoom(db,a.room,row,id));requireGame(name.length>0&&name.length<=24,'Enter a nickname (1–24 characters)');addPlayer(s,name,id)}
    else action(s,id,a);
-   let r=await db.prepare('UPDATE tidebound_v2_rooms SET revision=revision+1,data=?,last_seen=MAX(COALESCE(last_seen,0),?) WHERE code=? AND revision=?').bind(JSON.stringify(s),Date.now(),a.room,row.revision).run();if(r.meta.changes===1)return jsonResponse(view(s,id));
+   const until=Date.now()+activeLease,path='$."'+id+'"';
+   const r=await db.prepare('UPDATE tidebound_v2_rooms SET revision=revision+1,data=?,last_seen=MAX(COALESCE(last_seen,0),?),seat_until=json_set(seat_until,?,MAX(COALESCE(json_extract(seat_until,?),0),?)) WHERE code=? AND revision=?')
+    .bind(JSON.stringify(s),until,path,path,until,a.room,row.revision).run();
+   if(r.meta.changes===1)return roomResponse(s,id,JSON.parse(row.seat_until));
   }return jsonResponse({error:'Room changed; try again'},409)
  }catch(e){return e instanceof GameInputError?jsonResponse({error:e.message},400):jsonResponse({error:'Game unavailable'},503)}
 }

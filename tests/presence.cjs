@@ -187,25 +187,56 @@ async function test(){
   now+=4*minutes;
   assert.equal((await watch(d)).status,403);
   assert.equal((await request('/api?room='+room,{headers:{Cookie:b,'If-None-Match':tagBefore}})).status,304);
-  now+=5*minutes;
+  now+=5*minutes+30000;
   assert.equal((await watch(a,tagBefore)).status,404);
   await send(b,{type:'join',room,name:'B'},400);
   assert.equal(saved(),undefined);
   const lobby=(await send(a,{type:'create',name:'Lobby'})).code;
   now+=4*minutes;
   assert.equal((await watch(d,null,lobby)).status,403);
-  now+=minutes;
+  now+=minutes+30000;
   await send(c,{type:'join',room:lobby,name:'C'},400);
   assert.equal((await watch(a,null,lobby)).status,404);
   const abandoned=(await send(a,{type:'create',name:'Idle'})).code;
-  now+=5*minutes;
+  now+=5*minutes+30000;
   const fresh=(await send(a,{type:'create',name:'New'})).code;
   assert.equal(db.prepare('SELECT code FROM tidebound_v2_rooms WHERE code=?').get(abandoned),undefined);
   // Simulate the existing production schema and a first poll after deployment.
-  db.exec('DROP INDEX tidebound_room_activity; ALTER TABLE tidebound_v2_rooms DROP COLUMN last_seen');
+  db.exec('DROP INDEX tidebound_room_activity; ALTER TABLE tidebound_v2_rooms DROP COLUMN last_seen; ALTER TABLE tidebound_v2_rooms DROP COLUMN seat_until');
   assert.equal((await watch(a,null,fresh)).status,200);
-  now+=5*minutes;
+  now+=5*minutes+30000;
   assert.equal((await watch(a,null,fresh)).status,404);
+  // Upgrade a database from the previous single-clock release.
+  const group=[a,b,c,d,await login(),await login()];
+  const table=(await send(a,{type:'create',name:'First',expanded:true})).code;
+  for(const [i,cookie] of group.entries())if(i)await send(cookie,{type:'join',room:table,name:'Player '+i});
+  db.exec('ALTER TABLE tidebound_v2_rooms DROP COLUMN seat_until');
+  const roster=(cookie,tag)=>request('/api?room='+table,{headers:{Cookie:cookie,...(tag?{'If-None-Match':tag,'X-Tide-Poll':'compact'}:{})}});
+  await roster(a);
+  await Promise.all(group.map(cookie=>roster(cookie)));
+  const initialRoster=await roster(a), rosterTag=initialRoster.headers.get('ETag');
+  assert.equal(initialRoster.headers.get('X-Tide-Offline'),'0');
+  now+=30000;
+  const lastSeat=await roster(group[5]);
+  assert.equal(lastSeat.headers.get('X-Tide-Offline'),'31');
+  const back=await roster(a,rosterTag);
+  assert.equal(back.status,304);
+  assert.equal(back.headers.get('X-Tide-Offline'),'30');
+  await send(c,{type:'join',room:table,name:'Player 2'});
+  assert.equal((await roster(a,rosterTag)).headers.get('X-Tide-Offline'),'26');
+  const started=await send(a,{type:'start',room:table});
+  const status=await roster(a);
+  const expected=started.players.reduce((m,p,i)=>['Player 1','Player 3','Player 4'].includes(p.name)?m|(1<<i):m,0);
+  assert.equal(+status.headers.get('X-Tide-Offline'),expected);
+  for(let i=0;i<18;i++){
+   now+=20000;
+   assert.equal((await roster(group[5])).status,200);
+  }
+  now+=30000+5*minutes-1;
+  assert.equal((await roster(await login())).status,403,'still recoverable during grace');
+  now++;
+  assert.equal((await roster(group[5])).status,404,'last seat offline for five minutes');
+  console.log('Passed six-seat disconnects, cached polls, reconnect, shuffle and final-seat expiry.');
   console.log('Passed lobby and game timeout, background refresh, outsider isolation, cleanup and migration.');
   console.log('Presence passed auth, timing, concurrent throttling, leave, TTL, isolation and stable game revisions.');
 }

@@ -23,7 +23,7 @@ const {createGame, addPlayer, action, view, goodSite} = new Function('crypto', r
     return a;
   },
 });
-let game, seat = 'host';
+let game, seat = 'host', offlineMask=null;
 const calls = [];
 const errors = [];
 async function api(url, options = {}) {
@@ -42,6 +42,7 @@ async function api(url, options = {}) {
         if (a.type !== 'join') action(game, seat, a);
       }
     } else assert(['/catan/api?room='+game.code,'/catan/api?room='+game.code+'&presence=1'].includes(url));
+    if(offlineMask!==null)return new Response(null,{status:304,headers:{'X-Tide-Offline':String(offlineMask)}});
     return Response.json(view(game, seat));
   } catch (error) {
     errors.push(error);
@@ -669,6 +670,17 @@ async function test(saved) {
     }
     assert.equal(get('seats').textContent,'6 / 6');
     assert.equal(all('#players .player').length,6);
+    const rows=all('#players .player');
+    offlineMask=34;
+    await w.refresh();
+    assert.equal(all('#players .offline').length,2);
+    assert.equal(rows[5].querySelector('.offlineLabel').textContent,'Offline');
+    assert.equal(rows[0].querySelector('.offlineLabel'),null);
+    offlineMask=0;
+    await w.refresh();
+    assert.equal(all('#players .offlineLabel').length,0);
+    assert.equal(all('#players .player')[5],rows[5],'connection change only updates affected rows');
+    offlineMask=null;
     dice.push(5,4,3,2,1, 5,5,...Array(10).fill(0));
     await click('start','start');
     assert.equal(game.turn,0);
