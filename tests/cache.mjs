@@ -4,31 +4,16 @@ import {dirname, join} from 'node:path';
 import {Script} from 'node:vm';
 import {pathToFileURL} from 'node:url';
 const {default:worker}=await import(pathToFileURL(process.argv[2]).href);
-const rows=new Map();
+import {DatabaseSync} from 'node:sqlite';
+const storage=new DatabaseSync(':memory:');
 const db={prepare(sql){
-  let args=[];
-  return {
-    bind(...a){args=a;return this},
-    async first(column){
-      const row=rows.get(args[0])||null;
-      return column ? row?.[column]??null : row;
-    },
-    async run(){
-      if(sql.startsWith('CREATE'))return {meta:{changes:0}};
-      if(sql.startsWith('INSERT')){
-        if(rows.has(args[0]))return {meta:{changes:0}};
-        rows.set(args[0],{revision:1,data:args[1]});
-        return {meta:{changes:1}};
-      }
-      if(sql.startsWith('UPDATE')){
-        const old=rows.get(args[1]);
-        if(old.revision!==args[2])return {meta:{changes:0}};
-        rows.set(args[1],{revision:old.revision+1,data:args[0]});
-        return {meta:{changes:1}};
-      }
-      throw Error(sql);
-    }
-  };
+ const stmt=storage.prepare(sql);
+ let args=[];
+ return {
+  bind(...values){args=values;return this},
+  first(){return stmt.get(...args)??null},
+  run(){return {meta:stmt.run(...args)}}
+ };
 }};
 const env={TIDEBOUND_PASSWORD:'test-only',SESSION_SIGNING_KEY:'stub-key',GAME_DB:db};
 const origin='https://game.example';

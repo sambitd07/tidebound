@@ -23,6 +23,12 @@ Use separate browser profiles for different seats. Tabs in the same profile shar
 
 The start menu and pregame room show the number of signed-in sessions active across Tidebound in the last minute, including yours. The room seat count is separate. The menu checks every 15 seconds while visible. Inside a room, the client renews its lease on an existing room refresh. Only the total is displayed.
 
+## Room lifetime
+
+Lobbies and started games expire after five minutes without member activity. Visible tabs renew the room through standard polling. Hidden tabs send one conditional request per minute while their browser allows background timers. Closing the last tab, leaving for the menu, losing connectivity or suspending all devices lets the timer run out. Rejoin from the same browser before expiry to recover a seat.
+
+The Worker checks the deadline before serving the room, accepting a join or applying an action. Activity timestamps are separate from game revisions. The next request removes an expired room, and creating a new room also clears up to 32 expired records through an index. Existing rooms get a fresh grace period when the database first upgrades.
+
 ## Interaction reference
 
 | Context | Input |

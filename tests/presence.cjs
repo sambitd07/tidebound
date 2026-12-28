@@ -176,6 +176,37 @@ async function test(){
     {...pose(200),punch:1,fall:0,hitX:1,hitZ:-1,swing:0}];
   await post(a,mixed);
   assert.deepEqual((await post(b)).peers,[{id,frames:mixed,age:0,seq:now}]);
+  // The last remaining guest can keep a started game alive without
+  // changing its revision. A background heartbeat never returns the board.
+  const minutes=60000;
+  const tagBefore=(await request('/api?room='+room,{headers:{Cookie:b}})).headers.get('ETag');
+  now+=4*minutes;
+  const heartbeat=await request('/api?room='+room,{headers:{Cookie:b,'If-None-Match':'*'}});
+  assert.equal(heartbeat.status,304);
+  assert.equal(await heartbeat.text(),'');
+  now+=4*minutes;
+  assert.equal((await watch(d)).status,403);
+  assert.equal((await request('/api?room='+room,{headers:{Cookie:b,'If-None-Match':tagBefore}})).status,304);
+  now+=5*minutes;
+  assert.equal((await watch(a,tagBefore)).status,404);
+  await send(b,{type:'join',room,name:'B'},400);
+  assert.equal(saved(),undefined);
+  const lobby=(await send(a,{type:'create',name:'Lobby'})).code;
+  now+=4*minutes;
+  assert.equal((await watch(d,null,lobby)).status,403);
+  now+=minutes;
+  await send(c,{type:'join',room:lobby,name:'C'},400);
+  assert.equal((await watch(a,null,lobby)).status,404);
+  const abandoned=(await send(a,{type:'create',name:'Idle'})).code;
+  now+=5*minutes;
+  const fresh=(await send(a,{type:'create',name:'New'})).code;
+  assert.equal(db.prepare('SELECT code FROM tidebound_v2_rooms WHERE code=?').get(abandoned),undefined);
+  // Simulate the existing production schema and a first poll after deployment.
+  db.exec('DROP INDEX tidebound_room_activity; ALTER TABLE tidebound_v2_rooms DROP COLUMN last_seen');
+  assert.equal((await watch(a,null,fresh)).status,200);
+  now+=5*minutes;
+  assert.equal((await watch(a,null,fresh)).status,404);
+  console.log('Passed lobby and game timeout, background refresh, outsider isolation, cleanup and migration.');
   console.log('Presence passed auth, timing, concurrent throttling, leave, TTL, isolation and stable game revisions.');
 }
 test().finally(()=>db.close()).catch(e=>{console.error(e);process.exitCode=1});

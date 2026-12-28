@@ -339,7 +339,7 @@ body.playing #roomLabel{margin-right:6px}
 </head><body>
 <header>
 <div class="brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="M24 1 28 20 47 24 28 28 24 47 20 28 1 24 20 20Z"/><path fill="currentColor" d="M24 1 24 24 20 20ZM47 24 24 24 28 20ZM24 47 24 24 28 28ZM1 24 24 24 20 28Z"/></svg><h1>Tidebound</h1></div>
-<div class="room"><span id="connection" role="status" hidden>Reconnecting…</span><span id="roomLabel"></span><button id="copyRoom" class="hidden" data-tip="Copy the six-character code so friends can join your room.">Copy code</button><button id="leave" class="hidden" data-tip="Return to the room menu. Rejoin using your room code in this browser.">Rooms</button><details id="soundMenu">
+<div class="room"><span id="connection" role="status" hidden>Reconnecting…</span><span id="roomLabel"></span><button id="copyRoom" class="hidden" data-tip="Copy the six-character code so friends can join your room.">Copy code</button><button id="leave" class="hidden" data-tip="Rejoin with your code in this browser. Empty rooms close after five minutes.">Rooms</button><details id="soundMenu">
 <summary aria-label="Audio settings"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></svg>Audio</summary>
 <div class="panel soundPanel" role="group" aria-label="Audio settings">
 <div class="channel">
@@ -705,6 +705,25 @@ document.addEventListener('visibilitychange',()=>{
   if(busy)immediate=true;else refresh();
  }
 });
+// Hidden tabs pause board polling. A lightweight membership check keeps
+// a background room open without fetching the board or publishing motion.
+let backgroundPulse;
+function scheduleBackgroundPulse(){
+ clearTimeout(backgroundPulse);
+ if(!document.hidden||!code||!state)return;
+ const room=code;
+ backgroundPulse=setTimeout(async()=>{
+  if(!document.hidden||room!==code||!state)return;
+  try{
+   const r=await fetch('/catan/api?room='+encodeURIComponent(room),{
+    cache:'no-store',headers:{'If-None-Match':'*'},signal:AbortSignal.timeout(8000)
+   });
+   if([401,403,404].includes(r.status))return;
+  }catch{}
+  if(room===code)scheduleBackgroundPulse();
+ },60000);
+}
+document.addEventListener('visibilitychange',scheduleBackgroundPulse);
 let nextPulse=0,onlineTimer,onlineRequest,onlineTotal;
 function displayOnline(total){
  onlineTotal=total;
@@ -761,7 +780,7 @@ async function refresh(){
   if(r.status===401){location.reload();return}
   if(r.status===403||r.status===404){
    $('leave').onclick();
-   showError('Room unavailable. Join with a room code or create a new game.');
+   showError('Room unavailable. Empty rooms close after five minutes. Join another room or create a game.');
    return;
   }
   if(!r.ok){$('connection').hidden=false;backoff();return}
@@ -801,6 +820,7 @@ $('copyRoom').onclick=async()=>{
  }catch{showError('Copy the room code '+code)}
 };
 $('leave').onclick=()=>{
+ clearTimeout(backgroundPulse);
  if(cam.roam)cam.exitRoam();
  generation++;busy=false;immediate=false;
  $('game').removeAttribute('aria-busy');$('entry').removeAttribute('aria-busy');
