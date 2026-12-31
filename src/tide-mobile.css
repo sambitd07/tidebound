@@ -1,0 +1,134 @@
+#phoneRound,.phoneHelp,#phoneBar,#phoneCopy,#roamPad,#stickBase,#phoneDismiss{display:none}
+.compact-game{
+ --phone-top:calc(54px + env(safe-area-inset-top));
+ --phone-bottom:calc(94px + env(safe-area-inset-bottom));
+ --phone-left:max(9px,env(safe-area-inset-left));
+ --phone-right:max(9px,env(safe-area-inset-right))
+}
+.compact-game button,.compact-game summary{touch-action:manipulation}
+.compact-game input,.compact-game textarea,.compact-game select{font-size:16px}
+.compact-game:not(.playing) header{padding:8px var(--phone-right) 8px var(--phone-left);gap:4px}
+.compact-game:not(.playing) .brand svg{width:27px}
+.compact-game:not(.playing) .room{flex:1;gap:4px}
+.compact-game:not(.playing) .brand h1{font-size:21px}
+.compact-game:not(.playing) .chart{display:none}
+.compact-game:not(.playing) .lobby{padding:20px 14px}
+.compact-game .lobby h2{margin:5px 0 7px}
+.compact-game .lobby p{font-size:16px;line-height:1.35}
+.compact-game #entryOnline{margin:9px 0 0}
+.compact-game .lobby .panel{margin-top:14px}
+.compact-game .lobby .divide{margin:12px 0}
+.compact-game.playing header{height:var(--phone-top);min-height:0;padding:env(safe-area-inset-top) calc(54px + var(--phone-right)) 0 var(--phone-left)}
+.compact-game.playing :is(.brand,#roomLabel,.room form,#copyRoom),
+.compact-game #game :is(.edgeTab,#rendererStatus),
+.compact-game #game:not(.show-hand) .handPanel{display:none}
+.compact-game.playing .room{width:100%;flex:1;flex-wrap:nowrap;justify-content:flex-start;gap:4px}
+.compact-game .room>button,.compact-game #soundMenu summary,.compact-game #worldTools button{font-size:12px;min-height:42px;min-width:42px;padding:6px}
+.compact-game #soundMenu summary{font-size:0;gap:0;justify-content:center}
+.compact-game .soundPanel{position:fixed;inset:var(--phone-top) var(--phone-right) auto auto;max-height:calc(100dvh - var(--phone-top));overflow:auto;width:min(330px,94vw)}
+.compact-game.playing #phoneCopy{display:flex;gap:5px;align-items:center;justify-content:center;color:var(--accent);margin-right:auto;letter-spacing:.05em;font-variant-numeric:tabular-nums}
+.compact-game #connection{position:fixed;top:var(--phone-top);left:10px;background:#182c25;padding:6px}
+.compact-game #game #worldTools{left:auto;top:calc(6px + env(safe-area-inset-top));right:var(--phone-right)}
+.compact-game #game:not(.roaming) #exploreBtn{font-size:0;gap:0;width:44px;padding:8px}
+.compact-game #game .controlIcon{width:19px;height:19px}
+.compact-game #game #overlay{clip-path:inset(var(--phone-top) 0 var(--phone-bottom))}
+.compact-game #game:not(.roaming) #phoneBar{
+ display:grid;position:fixed;inset:auto 0 0;z-index:11;height:var(--phone-bottom);
+ grid-template-rows:32px 45px;gap:4px;padding:4px var(--phone-right) env(safe-area-inset-bottom) var(--phone-left);
+ background:linear-gradient(#263e32f7,#15261e);border-top:1px solid #d4b89585;box-shadow:0 -4px 21px #13271f44
+}
+#phoneMessage{font:600 14px var(--sans);letter-spacing:.01em;color:var(--accent);background:none;box-shadow:none;border:none;padding:0 40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#phoneActions{display:flex;gap:4px;margin-left:49px}
+#phoneActions button{flex:1 1 auto;min-height:44px;padding:4px;font-size:12px}
+#phoneActions button[aria-expanded=true]{color:var(--accent);background:#162d22;border-color:var(--accent)}
+.compact-game #roomChat{z-index:12;left:var(--phone-left);bottom:calc(9px + env(safe-area-inset-bottom))}
+.compact-game #roomChat #chatToggle{height:45px;min-width:45px;padding:0;gap:0;font-size:0;border-radius:16px}
+.compact-game #chatUnread{position:absolute;top:-6px;right:-4px}
+.compact-game #chatPanel{position:fixed;bottom:var(--phone-bottom);left:var(--phone-left);width:min(380px,calc(100vw - var(--phone-left) - var(--phone-right)));height:min(420px,calc(100dvh - var(--phone-top) - var(--phone-bottom)));min-height:0}
+.compact-game #chatPanel input{font-size:16px}
+.compact-game #game .boardTop{inset:calc(var(--phone-top) + 6px) var(--phone-right) auto auto;padding:0}
+.compact-game #game .boardTop button:not(#resetView){display:none}
+.compact-game #resetView{height:42px;width:42px}
+.compact-game #game #controlRail,.compact-game #game #buildDock,.compact-game #game.show-hand .handPanel{
+ position:fixed;z-index:10;inset:auto var(--phone-right) var(--phone-bottom) var(--phone-left);
+ margin:auto;width:min(430px,calc(100vw - var(--phone-left) - var(--phone-right)));
+ max-height:calc(100dvh - var(--phone-top) - var(--phone-bottom) - 5px);
+ border-radius:24px 24px 0 0;background:linear-gradient(160deg,#324937,#182c25);
+ border:1px solid #d4b8958c;box-shadow:0 -6px 24px #10231d66;overscroll-behavior:contain
+}
+.compact-game #game #controlRail{overflow:auto;height:auto}
+.compact-game #controlRail #railBody{display:flex;flex:none;overflow:visible;mask-image:none;padding-bottom:16px}
+.compact-game #game #controlRail .turnPanel{max-height:none;overflow:visible}
+.compact-game #controlRail button:not(.ti-score),.compact-game #buildDock button{min-height:44px}
+.compact-game #buildDock .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.compact-game #game.show-hand .handPanel{pointer-events:auto;height:auto;padding:28px 10px 16px;overflow:auto}
+.compact-game #hand{height:auto;gap:16px 2px}
+.compact-game #game #hand .th-card{--size:min(18%,72px);--fan:0deg;min-width:46px}
+.compact-game #game #gameError{bottom:var(--phone-bottom)}
+.compact-game #game #ti-panel{--ti-top:calc(var(--phone-top) + 4px);--ti-bottom:var(--phone-bottom)}
+.compact-game dialog{max-width:96vw;max-height:92dvh;overflow:auto}
+.compact-game dialog button{min-height:40px}
+.compact-game #game:not(.roaming):is(:not(.hud-hidden),:not(.dock-collapsed),.show-hand) #phoneDismiss{display:block;position:fixed;z-index:9;inset:var(--phone-top) 0 var(--phone-bottom);width:100%;border:0;border-radius:0;background:#0c1e1844}
+@media(max-height:510px){
+ .compact-game{--phone-bottom:calc(58px + env(safe-area-inset-bottom))}
+ .compact-game #game:not(.roaming) #phoneBar{grid-template:45px / minmax(0,1fr) minmax(310px,58%);padding-top:5px}
+ .compact-game #phoneActions{margin:0}
+ .compact-game #phoneMessage{margin-left:48px;padding:0 3px;font-size:12px;white-space:normal}
+ .compact-game #roomChat{bottom:calc(7px + env(safe-area-inset-bottom))}
+ .compact-game #game .boardTop{left:var(--phone-left);right:auto}
+}
+@media(max-width:360px){
+ .compact-game:not(.playing) .brand svg{display:none}
+ .compact-game #phoneActions button{font-size:11px;padding:2px}
+ .compact-game #phoneActions{gap:2px}
+}
+#game.touch-roam.roaming #roamPad{display:grid;position:fixed;z-index:8;bottom:max(20px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));grid-template-columns:repeat(2,62px);gap:8px;touch-action:none;user-select:none}
+#roamPad button{padding:0;height:56px;border-radius:24px;background:#182c25c9;touch-action:none;-webkit-user-select:none;user-select:none}
+#roamPad button:active,#roamPad button[aria-pressed=true]{background:#606c38;color:var(--accent)}
+#game.touch-roam.roaming #stickBase{display:grid;place-items:center;position:fixed;z-index:7;bottom:max(28px,env(safe-area-inset-bottom));left:max(24px,env(safe-area-inset-left));height:102px;width:102px;background:#182c2566;border:2px solid #e8dcc780;border-radius:50%;pointer-events:none}
+#stickBase span{display:block;width:44px;height:44px;border:1px solid #e8dcc789;background:#e8dcc777;border-radius:50%}
+#game.touch-roam.roaming #roamHelp{top:calc(62px + env(safe-area-inset-top));bottom:auto;max-width:90vw;padding:6px 12px}
+#game.touch-roam.roaming #roamFPS{display:none}
+#game.touch-roam.roaming #worldTools{left:max(12px,env(safe-area-inset-left));right:auto}
+
+.compact-game #chatPanel{bottom:max(var(--phone-bottom),var(--keyboard,0px));height:min(410px,calc(100dvh - max(var(--keyboard,0px),var(--phone-bottom)) - var(--phone-top)))}
+.compact-game #game #controlRail::before,.compact-game #game #controlRail::after{display:none}
+
+.compact-game #game .boardTop button{min-width:42px}
+.compact-game #game #roomChat #chatToggle{min-width:45px;width:45px}
+.compact-game #phoneCopy svg{width:16px;height:16px}
+.compact-game .room #rulesBtn{min-width:44px}
+.compact-game:not(.playing) #roomLabel:empty{display:none}
+.compact-game #game .turnButtons{gap:4px}
+.compact-game #game .turnButtons button{padding-inline:5px}
+.compact-game #game #buildDock{overflow:auto}
+.compact-game #game #ti-panel{z-index:9}
+
+.compact-game #game #phoneBar{touch-action:manipulation}
+.compact-game .phoneHelp{display:block}
+.compact-game #game:not(.roaming) #phoneRound{
+ display:flex;position:fixed;inset:calc(var(--phone-top) + 10px) auto auto var(--phone-left);
+ padding:8px 13px;gap:12px;border-radius:18px;align-items:center;
+ background:#152d27d9;border:1px solid #d4b89566;color:#e8dcc7;
+ font-weight:600;font-size:12px;z-index:4;pointer-events:none
+}
+.compact-game #phoneRoll:not(:empty){color:#e3be7d;border-left:1px solid var(--line);padding-left:10px}
+.compact-game #phoneRoll:empty{display:none}
+.compact-game #game #hand .th-card .th-body{transform:none}
+.compact-game #game .tb-pin::before{border-width:2px}
+.compact-game #game .tb-trail::before{height:30%;width:57%}
+.compact-game #game .tb-camp::before{height:40%;width:40%}
+@media(min-height:690px) and (orientation:portrait){
+ .compact-game #game:not(.roaming):not(.show-hand).hud-hidden.dock-collapsed .handPanel{
+  display:block;position:fixed;left:6px;right:6px;width:auto;height:100px;bottom:calc(var(--phone-bottom) + 12px)
+ }
+ .compact-game #game:not(.show-hand) #hand{height:100%;flex-wrap:nowrap;scrollbar-width:none;overflow-x:auto;overflow-y:hidden;pointer-events:auto;gap:5px;justify-content:safe center}
+ .compact-game #game:not(.show-hand) #hand:empty{pointer-events:none}
+ .compact-game #game:not(.show-hand) #hand .th-card{--size:clamp(48px,15.5%,54px);--fan:0deg;transform:translateY(-5px);touch-action:pan-x}
+ .compact-game #game:not(.show-hand) #hand .th-body{transform:none}
+}
+@media(max-height:510px){
+ .compact-game #game:not(.roaming) #phoneRound{display:none}
+ .compact-game #phoneActions button{padding:2px;font-size:11px}
+}
+@media(max-height:490px){.compact-game #game.touch-roam.roaming #roamHelp{top:6px;left:auto;right:10px;transform:none;max-width:48vw}}

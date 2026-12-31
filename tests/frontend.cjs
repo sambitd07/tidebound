@@ -188,11 +188,12 @@ async function test(saved) {
     ? new w.DOMRect() : new w.DOMRect(662,54,280,568);
   const frames = new Map();
   let frameId = 0;
+  const compact = {matches:false,addEventListener(type,fn){this.change=fn}};
   const transparency = {matches: false, addEventListener() {}};
   Object.assign(w, {
     fetch: api,
     matchMedia: query => query.includes('prefers-reduced-transparency')
-      ? transparency : {matches: false, addEventListener() {}},
+      ? transparency : query.includes('max-width: 700px') ? compact : {matches: false, addEventListener() {}},
     ResizeObserver: class {observe() {} disconnect() {}},
     requestAnimationFrame(fn) {frames.set(++frameId, fn); return frameId;},
     cancelAnimationFrame(id) {frames.delete(id);},
@@ -647,11 +648,20 @@ async function test(saved) {
     }
     await click('leave');
     railMounted = false;
+    compact.matches=true;
+    compact.change();
     await click('expanded');
     await click('create','create');
     assert(game.expanded);
+    assert(w.document.body.classList.contains('compact-game'));
+    assert.equal(get('phoneCode').textContent,game.code);
+    assert.equal(get('phoneAction').disabled,true);
+    await click('phoneDetails');
+    assert(!get('game').classList.contains('hud-hidden'));
+    await click('phoneDismiss');
+    assert(get('game').classList.contains('hud-hidden'));
     const expandedMap = game.board;
-    await click('reroll','reroll');
+    await click('phoneTrade','reroll');
     assert.notEqual(game.board.variant, expandedMap.variant);
     assert.equal(game.board.tiles.length,30);
     assert.equal(all('.tb-token').length,30);
@@ -682,7 +692,7 @@ async function test(saved) {
     assert.equal(all('#players .player')[5],rows[5],'connection change only updates affected rows');
     offlineMask=null;
     dice.push(5,4,3,2,1, 5,5,...Array(10).fill(0));
-    await click('start','start');
+    await click('phoneAction','start');
     assert.equal(game.turn,0);
     assert.equal(all('.tb-camp').length, game.board.vertices.length);
     for (let i=0;i<12;i++) {
@@ -697,9 +707,14 @@ async function test(saved) {
     assert.match(get('round').textContent,/Player 1/);
     assert.equal(get('end').textContent,'Pass to P2');
     dice.push(1,3);
-    await click('roll','roll');
+    await click('phoneAction','roll');
+    await click('phoneBuild');
+    assert(!get('game').classList.contains('dock-collapsed'));
+    await click('phoneDetails');
+    assert(get('game').classList.contains('dock-collapsed'));
+    assert(!get('game').classList.contains('hud-hidden'));
     const committedDie = all('.tb-cube')[0];
-    await click('end','end');
+    await click('phoneAction','end');
     assert.equal(game.turn,3);
     assert.equal(all('.tb-cube')[0],committedDie,'no second dice animation on paired handoff');
     assert(get('tradeBtn').disabled);
@@ -708,7 +723,7 @@ async function test(saved) {
     await w.refresh();
     assert.match(get('round').textContent,/Player 2/);
     assert(get('roll').hidden);
-    await click('tradeBtn');
+    await click('phoneTrade');
     assert(get('tradeDialog').open && get('offer').disabled);
     assert(get('tradeDialog').querySelector('.td-tabs').hidden);
     assert(get('partner').closest('section').hidden);
@@ -716,6 +731,9 @@ async function test(saved) {
     await click('end','end');
     assert.equal(game.turn,1);
     assert(!get('roll').hidden);
+    compact.matches=false;
+    compact.change();
+    assert(!w.document.body.classList.contains('compact-game'));
     console.log('Passed expanded lobby, mobile layout, setup, paired handoff and bank trading.');
     console.log('Passed room creation, reroll, leave/rejoin, settlement setup, polling, dice, camera, mobile projection, inspection, trade, upgrade, turn history, discard, invalid and valid robber drops.');
   } finally {

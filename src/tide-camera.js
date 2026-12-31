@@ -321,7 +321,16 @@ window.TideCamera = (() => {
       // Accumulate high-rate mouse input. Build one pose at display cadence.
       requestDraw();
     }
+    const runButton=doc?.getElementById?.('touchRun');
+    const stick=doc?.getElementById?.('stickBase')?.firstElementChild;
+    function stickAt(x=0,y=0){
+      if(!stick)return;
+      const scale=27/Math.max(46,Math.hypot(x,y));
+      stick.style.transform='translate('+x*scale+'px,'+y*scale+'px)';
+    }
     function clearInput() {
+      stickAt();
+      runButton?.setAttribute('aria-pressed','false');
       held.clear();
       stopWalking();
       previousTick = null;
@@ -402,6 +411,27 @@ window.TideCamera = (() => {
       body.vx*=push;
       body.vz*=push;
       requestDraw();
+    }
+    // Capture each thumb separately, without moving keyboard focus off the board.
+    const lowButton=doc?.getElementById?.('touchLow');
+    for(const [button,fn] of [
+      [runButton,()=>{
+        if(held.has('ShiftLeft'))held.delete('ShiftLeft');else held.add('ShiftLeft');
+        runButton.setAttribute('aria-pressed',String(held.has('ShiftLeft')));
+      }],
+      [lowButton,()=>{startSlide();held.add('KeyC')}],
+      [doc?.getElementById?.('touchJump'),jump],
+      [doc?.getElementById?.('touchHit'),punch]
+    ]){
+      listen(button,'pointerdown',e=>{
+        if(!touchEntry||!cam.roam)return;
+        e.preventDefault();
+        button.setPointerCapture(e.pointerId);
+        fn();requestDraw();
+      });
+    }
+    for(const event of ['pointerup','pointercancel','lostpointercapture']){
+      listen(lowButton,event,()=>{if(held.delete('KeyC'))requestDraw()});
     }
     function advanceSlide(dt) {
       if (body.sliding) {
@@ -616,7 +646,7 @@ window.TideCamera = (() => {
       if (!p.moveStick) {
         const gain = .006;
         look(dx*gain,-dy*gain);
-      } else requestDraw();
+      } else {stickAt(next.x-p.originX,next.y-p.originY);requestDraw()}
       Object.assign(p,next);
     }
     listen(window,'keydown',roamKey,{capture:true});
@@ -655,6 +685,14 @@ window.TideCamera = (() => {
       const dock = game.classList.contains('dock-collapsed') ? null : doc.querySelector('#buildDock')?.getBoundingClientRect();
       const hand = doc.querySelector('#game .handPanel')?.getBoundingClientRect();
       if (header?.height && header.bottom>y) area.top = header.bottom-y+6;
+      const bar=doc.getElementById?.('phoneBar')?.getBoundingClientRect?.();
+      if(bar?.height){
+        area.bottom=bar.top-y-6;
+        if(hand?.height&&hand.height<=100&&!game.classList.contains('show-hand')&&doc.querySelector('#hand .th-card')){
+          area.bottom=Math.min(area.bottom,hand.top-y);
+        }
+        return area;
+      }
       if (rail?.width && rail.left<x+W) area.right = rail.left-x-6;
       if (dock?.width && area.right-(dock.right-x)>300) area.left=dock.right-x+6;
       if (hand?.height && hand.top<y+H) {
@@ -718,7 +756,7 @@ window.TideCamera = (() => {
       const width = Math.max(1,view.right-view.left-48);
       const height = Math.max(1,view.bottom-view.top-28);
       // Shallow the initial view on wide windows, preserving manual tilt across HUD changes.
-      if (automaticPitch) cam.pitch = Math.asin(clamp(height/width,.63,.81));
+      if (automaticPitch) cam.pitch = Math.asin(clamp(height/width,.63,doc?.body?.classList?.contains('compact-game') && H>W ? .94 : .81));
       const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), tilt = Math.sin(cam.pitch);
       const scale = cam.zoom*Math.min(width,height/tilt)/(2*radius);
       cam.sx = W / (2*scale);
@@ -785,6 +823,7 @@ window.TideCamera = (() => {
       if (e.button!==0) e.preventDefault();
     }
     function up(e) {
+      if(cam.roam&&touches.get(e.pointerId)?.moveStick)stickAt();
       if (cam.roam && e.type==='pointercancel' && touches.get(e.pointerId)?.moveStick) stopWalking();
       if (touches.delete(e.pointerId) && !touches.size && !cam.roam) board.style.cursor = 'grab';
     }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Tidebound | Island trading</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="robots" content="noindex,nofollow"><title>Tidebound | Island trading</title>
 <style>
 :root{color-scheme:dark;--ink:#e8dcc7;--muted:#b9c6ad;--accent:#e3be7d;--line:#58674e;--panel:#28392d;--sea:#182c25;--gold:#c08e3a;--sage:#8b9d83;--moss:#606c38;--clay:#b08b6e;--oat:#d4b895;--serif:'Adobe Caslon Pro','Libre Caslon Text',Georgia,serif;--sans:'Greycliff CF',Epilogue,'Avenir Next','Trebuchet MS',sans-serif;font:14px/1.4 var(--sans);color:var(--ink);background:#15251e}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 22% 40%,#324937,#15251e 75%);min-height:100dvh}
@@ -340,10 +340,11 @@ body.playing #roomLabel{margin-right:6px}
 <!-- include tide-hand.css -->
 <!-- include tide-players.css -->
 <!-- include tide-chat.css -->
+<!-- include tide-mobile.css -->
 </head><body>
 <header>
 <div class="brand"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="M24 1 28 20 47 24 28 28 24 47 20 28 1 24 20 20Z"/><path fill="currentColor" d="M24 1 24 24 20 20ZM47 24 24 24 28 20ZM24 47 24 24 28 28ZM1 24 24 24 20 28Z"/></svg><h1>Tidebound</h1></div>
-<div class="room"><span id="connection" role="status" hidden>Reconnecting…</span><span id="roomLabel"></span><button id="copyRoom" class="hidden" data-tip="Copy the six-character code so friends can join your room.">Copy code</button><button id="leave" class="hidden" data-tip="Rejoin with your code in this browser. Empty rooms close after five minutes.">Rooms</button><details id="soundMenu">
+<div class="room"><span id="connection" role="status" hidden>Reconnecting…</span><span id="roomLabel"></span><button id="phoneCopy" aria-label="Copy room code"><span id="phoneCode"></span><svg viewBox="0 0 24 24" class="controlIcon" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V3H3v12h2"/></svg></button><button id="copyRoom" class="hidden" data-tip="Copy the six-character code so friends can join your room.">Copy code</button><button id="leave" class="hidden" data-tip="Rejoin with your code in this browser. Empty rooms close after five minutes.">Rooms</button><details id="soundMenu">
 <summary aria-label="Audio settings"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></svg>Audio</summary>
 <div class="panel soundPanel" role="group" aria-label="Audio settings">
 <div class="channel">
@@ -377,6 +378,23 @@ body.playing #roomLabel{margin-right:6px}
 <button id="create" class="primary">Create a room</button><div class="divide">or join a friend</div><label for="room">Room code</label><input id="room" maxlength="6" placeholder="Six characters" autocapitalize="characters" spellcheck="false"><button id="join">Join room</button><div class="err" id="entryError" role="alert"></div></section>
 </main>
 <main id="game" class="layout hidden">
+<button id="phoneDismiss" aria-label="Close panel"></button>
+<div id="phoneRound"><span id="phonePhase"></span><span id="phoneRoll"></span></div>
+<nav id="phoneBar" aria-label="Game actions">
+ <button id="phoneMessage" aria-controls="controlRail"></button>
+ <div id="phoneActions">
+  <button id="phoneDetails" aria-controls="controlRail" aria-expanded="false">Details</button>
+  <button id="phoneCards" aria-controls="hand" aria-expanded="false">Cards</button>
+  <button id="phoneBuild" aria-controls="buildDock" aria-expanded="false">Build</button>
+  <button id="phoneTrade">Trade</button>
+  <button id="phoneAction" class="primary">Roll dice</button>
+ </div>
+</nav>
+<div id="stickBase" aria-hidden="true"><span></span></div>
+<div id="roamPad" role="group" aria-label="Explore controls">
+ <button id="touchRun" aria-pressed="false">Sprint</button><button id="touchJump">Jump</button>
+ <button id="touchLow" aria-label="Hold to crouch or slide">Crouch</button><button id="touchHit">Punch</button>
+</div>
 <div id="worldTools" role="group" aria-label="Island view">
 <button id="exploreBtn" aria-label="Explore" data-tip="Explore in fullscreen with mouse control. Press Escape to return to the board.">
 <svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m7 21 4-6 2-7-5 2-2 4m7-6 3 5 3 1m-8 1 5 2 1 5"/></svg>Explore</button>
@@ -428,7 +446,7 @@ body.playing #roomLabel{margin-right:6px}
 <div class="err" id="tradeError" role="alert"></div></dialog>
 <dialog id="chooseDialog" aria-labelledby="chooseHeading"><div class="bar"><h2 id="chooseHeading"></h2><button data-close aria-label="Close resource selection"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p id="chooseHint"></p><div id="quantities"></div><button id="confirmChoice" class="primary">Confirm</button><div class="err" id="choiceError" role="alert"></div></dialog>
 <dialog id="guide" aria-label="Island guide"><div class="bar"><h2>Island guide</h2><button data-close aria-label="Close guide"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-<h3>Explore the island</h3><p>Press H or use the right arrow tab to collapse or reopen the sidebar. The left tab controls the build panel. Scroll the right panel to see player details and turn history. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
+<section class="phoneHelp"><h3>Touch controls</h3><p>Drag to rotate. Pinch to zoom or slide two fingers to pan. Tap the room code to copy it. In Explore, drag left to walk and right to look. Tap Sprint to toggle running, then hold Crouch to slide.</p></section><h3>Explore the island</h3><p>Press H or use the right arrow tab to collapse or reopen the sidebar. The left tab controls the build panel. Scroll the right panel to see player details and turn history. Select a tile for details. Drag to orbit, hold Shift while dragging to pan, and scroll to zoom. On touchscreens, use two fingers to pan, twist or pinch. With the map focused, use arrows to rotate, Shift and arrows to pan, + or − to zoom and Home to reset.</p>
 <h3>Walk the island</h3><p>Choose Explore to enter fullscreen. Look around with the mouse and move with WASD. Hold Shift to sprint. Hold C to crouch, or press C while sprinting to slide. Keep holding C after the slide to stay crouched. Press Space to jump, even during a slide. Click or press F to punch. If punched, use WASD to steer in the air and wriggle on the ground until you get up. You keep your cards and points. Press Escape to return to the board. Live play continues while you explore.</p><p>Other explorers see your name and movement. Direct connections can share your network address with them. If a direct connection fails, movement goes through the game server.</p><p>The island cycles through day and night. Weather changes as you play.</p>
 <h3>Found your settlements</h3><p>Place a settlement and a connected road, then repeat in reverse player order. Your second settlement supplies one good from each neighboring productive tile.</p>
 <h3>Expanded island · 5–6 players</h3><p>The host can switch island size before the fifth player joins. New map shuffles the current size. On the expanded island, the game rolls for the starting player. Each turn has two parts.</p>
@@ -542,7 +560,7 @@ function releaseRoamScreen(){
 function screenDenied(request){
  if(request!==screenRequest)return;
  ownedScreen=false;
- if(cam.roam)showError('Fullscreen unavailable. Explore in this window and press Escape to return.');
+ if(cam.roam&&!roamSurface.classList.contains('touch-roam'))showError('Fullscreen unavailable. Explore in this window and press Escape to return.');
 }
 $('exploreBtn').onclick=e=>{
  if(!state||busy||cam.roam||roamSurface.classList.contains('rolling'))return;
@@ -550,12 +568,12 @@ $('exploreBtn').onclick=e=>{
  soundMenu.open=false;
  startedMyTurn=state.phase!=='lobby'&&state.players[state.turn].id==='me';
  seenOffers=new Set(state.offers.map(o=>o.id));
- const touch=e.pointerType==='touch';
+ const touch=e.pointerType==='touch'||(!e.pointerType&&matchMedia('(pointer: coarse)').matches);
  roamSurface.classList.toggle('touch-roam',touch);
  // Both browser APIs must run during the trusted click. Fullscreen consumes
  // user activation, so request pointer lock first without awaiting either.
  cam.enterRoam(touch?'touch':'mouse');
- if(!cam.roam||document.fullscreenElement)return;
+ if(!cam.roam||document.fullscreenElement||(touch&&!roamSurface.requestFullscreen))return;
  const request=++screenRequest;
  ownedScreen=true;
  try{
@@ -995,8 +1013,8 @@ function render(){
 
  if($('game').classList.contains('hidden')){
   document.body.classList.add('playing');
-  setPane($('hudToggle'),window.innerWidth<=700);
-  setPane($('dockToggle'),window.innerWidth<=700);
+  setPane($('hudToggle'),TideMobile.compact.matches||window.innerWidth<=700);
+  setPane($('dockToggle'),TideMobile.compact.matches||window.innerWidth<=700);
   railBody.scrollTop=0;
  }
  $('entry').classList.add('hidden');$('game').classList.remove('hidden');$('game').dataset.phase=phase;
@@ -1056,6 +1074,7 @@ function render(){
  updateScrollEdges();
  TideHand.sync(state);
  TideChat.sync(state);
+ TideMobile.sync();
  TideDice.update(state);
  TideDialogs.sync();
  $('feed').replaceChildren(...state.feed.map(line=>node('div',line)));
@@ -1085,6 +1104,7 @@ function render(){
 <!-- include tide-body.js -->
 <!-- include tide-harvest.js -->
 <!-- include tide-renderer.js -->
+<!-- include tide-mobile.js -->
 <script>
 drawCosts();
 const saved=localStorage.getItem('tideRoom');

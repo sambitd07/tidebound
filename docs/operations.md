@@ -31,6 +31,14 @@ The five-minute grace period begins when the last connection window expires, for
 
 The Worker checks the deadline before serving the room, accepting a join or applying an action. Activity timestamps are separate from game revisions. The next request removes an expired room, and creating a new room also clears up to 32 expired records through an index. Existing rooms get a fresh grace period when the database first upgrades.
 
+## Phones and tablets
+
+The bottom bar follows the current phase. Tap the room code to copy it. **Players** opens the lobby and island settings. During a turn, **Details** shows the roster, offers, supply and history. Tap outside a panel to return to the board.
+
+- Drag to orbit. Pinch to zoom, twist to rotate or slide two fingers to pan. Tap the crosshair to reset.
+- Tap a highlighted site to place a piece. Zoom in before selecting closely spaced roads. **Cards** opens the full hand. Tall phones also show a scrollable hand above the controls.
+- In **Explore**, move with the left thumb and look with the right. Tap **Sprint** to toggle running. Hold **Crouch** while running to slide. **Back to board** exits Explore even when the browser lacks fullscreen support.
+
 ## Interaction reference
 
 | Context | Input |
