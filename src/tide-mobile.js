@@ -4,6 +4,65 @@ const TideMobile=(()=>{
  const game=$('game'),hud=$('hudToggle'),dock=$('dockToggle');
  const details=$('phoneDetails'),build=$('phoneBuild'),cards=$('phoneCards');
  let lastRoom,lastPhase;
+ // Fullscreen the document, not just the canvas. The header and dialogs
+ // live outside the board. Never release fullscreen started by another UI.
+ const landscape=matchMedia('(orientation: landscape) and (pointer: coarse)');
+ const root=document.documentElement,screenButton=$('phoneScreen');
+ const current=()=>document.fullscreenElement||document.webkitFullscreenElement;
+ const enter=root.requestFullscreen||root.webkitRequestFullscreen;
+ const exit=document.exitFullscreen||document.webkitExitFullscreen;
+ const supported=!!(enter&&exit&&(document.fullscreenEnabled??document.webkitFullscreenEnabled??true));
+ let wanted=false,owned=false,pending=false,retry=false;
+ function paintScreen(){
+  screenButton.hidden=!supported||!wanted||!!current()&&!owned;
+  const label=owned?'Exit fullscreen':'Fullscreen';
+  screenButton.setAttribute('aria-label',label);
+  screenButton.title=label;
+  screenButton.querySelector('path').setAttribute('d',owned?
+   'M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6':
+   'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6');
+ }
+ function release(){
+  retry=false;
+  if(owned&&current()===root){
+   try{exit.call(document)?.catch(()=>{})}catch{}
+  }
+ }
+ function changed(){
+  if(current()===root&&pending){
+   owned=true;pending=false;retry=false;
+   if(!wanted)release();
+  }else if(current()!==root&&owned){
+   owned=false;retry=false;
+  }
+  paintScreen();
+ }
+ function denied(){
+  pending=false;retry=wanted&&!current();paintScreen();
+ }
+ function request(){
+  if(!supported||!wanted||pending||current())return;
+  pending=true;
+  try{
+   const result=enter.call(root,{navigationUI:'hide'});
+   result?.then(changed,denied);
+  }catch{denied()}
+ }
+ function updateScreen(){
+  const touchExplore=game.classList.contains('touch-roam')&&!!cam.roam;
+  const next=!!state&&compact.matches&&(landscape.matches||touchExplore);
+  if(next===wanted)return;
+  wanted=next;
+  if(wanted)request();else release();
+  paintScreen();
+ }
+ for(const type of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(type,changed);
+ document.addEventListener('webkitfullscreenerror',()=>{if(pending)denied()});
+ landscape.addEventListener?.('change',updateScreen);
+ game.addEventListener('roamchange',updateScreen);
+ screenButton.onclick=()=>owned?release():request();
+ // Some browsers require transient activation even after a rotation.
+ $('board').addEventListener('click',e=>{if(retry&&e.isTrusted)request()},true);
  const open=button=>button.getAttribute('aria-expanded')==='true';
  function panes(which){
   const rail=which==='details',tools=which==='build',hand=which==='cards';
@@ -20,6 +79,7 @@ const TideMobile=(()=>{
   if(state)drawBoard(true);
  }
  function modeChanged(){
+  updateScreen();
   document.body.classList.toggle('compact-game',compact.matches);
   if(compact.matches){panes(null);if(state)sync()}
   else{
@@ -29,6 +89,7 @@ const TideMobile=(()=>{
   }
  }
  function sync(){
+  updateScreen();
   if(!state||!compact.matches)return;
   const {phase,players,turn,code}=state,host=players[0].id==='me',mine=players[turn].id==='me';
   const lobby=phase==='lobby',building=mine&&phase==='build';
@@ -95,5 +156,5 @@ const TideMobile=(()=>{
  }
  vv?.addEventListener('resize',keyboard);
  vv?.addEventListener('scroll',keyboard);
- return {sync,compact};
+ return {sync,compact,updateScreen};
 })();

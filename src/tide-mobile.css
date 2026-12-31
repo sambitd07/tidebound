@@ -28,6 +28,8 @@
 .compact-game .soundPanel{position:fixed;inset:var(--phone-top) var(--phone-right) auto auto;max-height:calc(100dvh - var(--phone-top));overflow:auto;width:min(330px,94vw)}
 .compact-game.playing #phoneCopy{display:flex;gap:5px;align-items:center;justify-content:center;color:var(--accent);margin-right:auto;letter-spacing:.05em;font-variant-numeric:tabular-nums}
 .compact-game #connection{position:fixed;top:var(--phone-top);left:10px;background:#182c25;padding:6px}
+.compact-game.playing:has(#phoneScreen:not([hidden])) header{padding-right:calc(103px + var(--phone-right))}
+.compact-game #game #phoneScreen{width:44px;min-height:42px}
 .compact-game #game #worldTools{left:auto;top:calc(6px + env(safe-area-inset-top));right:var(--phone-right)}
 .compact-game #game:not(.roaming) #exploreBtn{font-size:0;gap:0;width:44px;padding:8px}
 .compact-game #game .controlIcon{width:19px;height:19px}

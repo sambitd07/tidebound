@@ -396,6 +396,7 @@ body.playing #roomLabel{margin-right:6px}
  <button id="touchLow" aria-label="Hold to crouch or slide">Crouch</button><button id="touchHit">Punch</button>
 </div>
 <div id="worldTools" role="group" aria-label="Island view">
+<button id="phoneScreen" hidden aria-label="Fullscreen"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
 <button id="exploreBtn" aria-label="Explore" data-tip="Explore in fullscreen with mouse control. Press Escape to return to the board.">
 <svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m7 21 4-6 2-7-5 2-2 4m7-6 3 5 3 1m-8 1 5 2 1 5"/></svg>Explore</button>
 <button id="exitRoam"><svg class="controlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-6 6 6 6m-6-6h12q5 0 5-5V5"/></svg>Back to board</button>
@@ -573,7 +574,7 @@ $('exploreBtn').onclick=e=>{
  // Both browser APIs must run during the trusted click. Fullscreen consumes
  // user activation, so request pointer lock first without awaiting either.
  cam.enterRoam(touch?'touch':'mouse');
- if(!cam.roam||document.fullscreenElement||(touch&&!roamSurface.requestFullscreen))return;
+ if((touch&&TideMobile.compact.matches)||!cam.roam||document.fullscreenElement||(touch&&!roamSurface.requestFullscreen))return;
  const request=++screenRequest;
  ownedScreen=true;
  try{
@@ -851,7 +852,7 @@ $('leave').onclick=()=>{
  stopPoll();roomTags.delete(code);delay=2500;
  TideInspector.update(null);TideDice.reset();TideHarvest.reset();TideLife.reset();
  $('room').value=code;
- TidePresence.stop();state=null;mode=null;TideChat.sync(null);TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
+ TidePresence.stop();state=null;TideMobile.updateScreen();mode=null;TideChat.sync(null);TideHand.sync(null);TideDialogs.sync();cam.reset(false);score(null);code='';localStorage.removeItem('tideRoom');
  $('entry').classList.remove('hidden');$('game').classList.add('hidden');
  document.body.classList.remove('playing');
  $('roomLabel').textContent='';$('copyRoom').classList.add('hidden');$('leave').classList.add('hidden');

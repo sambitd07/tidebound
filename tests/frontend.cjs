@@ -188,12 +188,13 @@ async function test(saved) {
     ? new w.DOMRect() : new w.DOMRect(662,54,280,568);
   const frames = new Map();
   let frameId = 0;
+  const landscape = {matches:false,addEventListener(type,fn){this.change=fn}};
   const compact = {matches:false,addEventListener(type,fn){this.change=fn}};
   const transparency = {matches: false, addEventListener() {}};
   Object.assign(w, {
     fetch: api,
     matchMedia: query => query.includes('prefers-reduced-transparency')
-      ? transparency : query.includes('max-width: 700px') ? compact : {matches: false, addEventListener() {}},
+      ? transparency : query.includes('orientation: landscape') ? landscape : query.includes('max-width: 700px') ? compact : {matches: false, addEventListener() {}},
     ResizeObserver: class {observe() {} disconnect() {}},
     requestAnimationFrame(fn) {frames.set(++frameId, fn); return frameId;},
     cancelAnimationFrame(id) {frames.delete(id);},
@@ -222,6 +223,12 @@ async function test(saved) {
   };
   get('game').requestFullscreen = async function() {
     doc.fullscreenElement = this;
+    doc.dispatchEvent(new w.Event('fullscreenchange'));
+  };
+  let blocked=false;
+  doc.documentElement.requestFullscreen=async function(){
+    if(blocked)throw Error('User activation required');
+    doc.fullscreenElement=this;
     doc.dispatchEvent(new w.Event('fullscreenchange'));
   };
   const audio = audioProbe(w);
@@ -655,6 +662,26 @@ async function test(saved) {
     assert(game.expanded);
     assert(w.document.body.classList.contains('compact-game'));
     assert.equal(get('phoneCode').textContent,game.code);
+    const rotate=value=>{landscape.matches=value;landscape.change()};
+    rotate(true);
+    assert.equal(doc.fullscreenElement,doc.documentElement);
+    rotate(false);
+    assert.equal(doc.fullscreenElement,null);
+    blocked=true;
+    rotate(true);
+    await settle();
+    assert(!get('phoneScreen').hidden);
+    blocked=false;
+    await click('phoneScreen');
+    assert.equal(doc.fullscreenElement,doc.documentElement);
+    await click('phoneScreen');
+    assert.equal(doc.fullscreenElement,null);
+    await w.refresh();
+    assert.equal(doc.fullscreenElement,null,'respect manual exit');
+    rotate(false);
+    rotate(true);
+    assert.equal(doc.fullscreenElement,doc.documentElement);
+    console.log('Passed mobile rotation, activation fallback and manual exit.');
     assert.equal(get('phoneAction').disabled,true);
     await click('phoneDetails');
     assert(!get('game').classList.contains('hud-hidden'));
@@ -731,9 +758,11 @@ async function test(saved) {
     await click('end','end');
     assert.equal(game.turn,1);
     assert(!get('roll').hidden);
+    assert.equal(doc.fullscreenElement,doc.documentElement);
     compact.matches=false;
     compact.change();
     assert(!w.document.body.classList.contains('compact-game'));
+    assert.equal(doc.fullscreenElement,null);
     console.log('Passed expanded lobby, mobile layout, setup, paired handoff and bank trading.');
     console.log('Passed room creation, reroll, leave/rejoin, settlement setup, polling, dice, camera, mobile projection, inspection, trade, upgrade, turn history, discard, invalid and valid robber drops.');
   } finally {

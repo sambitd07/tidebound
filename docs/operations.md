@@ -33,6 +33,8 @@ The Worker checks the deadline before serving the room, accepting a join or appl
 
 ## Phones and tablets
 
+Rotate a phone to landscape in a room to request fullscreen. If your browser needs a tap, tap the board or the fullscreen button beside Explore. Rotating back to portrait leaves board fullscreen. Explore keeps fullscreen until you return to the board.
+
 The bottom bar follows the current phase. Tap the room code to copy it. **Players** opens the lobby and island settings. During a turn, **Details** shows the roster, offers, supply and history. Tap outside a panel to return to the board.
 
 - Drag to orbit. Pinch to zoom, twist to rotate or slide two fingers to pan. Tap the crosshair to reset.
